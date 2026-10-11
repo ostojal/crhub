@@ -27,7 +27,7 @@ import {
   updateScheduledEmail,
   type ComposeContext,
 } from "@/lib/actions/emails";
-import { MAX_TOTAL_ATTACHMENT_BYTES } from "@/lib/constants";
+import { MAX_TOTAL_ATTACHMENT_BYTES, SEND_WEEKDAYS } from "@/lib/constants";
 import { isEmptyHtml, looksLikeHtml, textToHtml } from "@/lib/email/html";
 import {
   applyPlaceholders,
@@ -35,6 +35,7 @@ import {
   type PlaceholderSender,
 } from "@/lib/email/placeholders";
 import { formatBytes } from "@/lib/format";
+import { format } from "date-fns";
 import { MailIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
@@ -47,6 +48,24 @@ const NO_TEMPLATE = "none";
 function toLocalInputValue(date: Date): string {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 16);
+}
+
+// Prošli termin zakazivanja, ako još nije prošao. Inače isto vreme na prvi
+// radni dan kada je to vreme još pred nama (i danas, ako nije prošlo).
+// Računa se u pretraživaču, pa je to lokalno vreme pošiljaoca.
+function suggestedSchedule(lastAt: string, now: Date): Date {
+  const last = new Date(lastAt);
+  if (last > now) return last;
+
+  const slot = new Date(now);
+  slot.setHours(last.getHours(), last.getMinutes(), 0, 0);
+
+  const isoWeekday = (date: Date) => date.getDay() || 7;
+  while (slot <= now || !SEND_WEEKDAYS.has(isoWeekday(slot))) {
+    slot.setDate(slot.getDate() + 1);
+  }
+
+  return slot;
 }
 
 function toggle(list: number[], id: number): number[] {
@@ -75,6 +94,8 @@ export type EmailDraft = {
   bccIds: number[];
   attachmentIds: number[];
   scheduledAt: string;
+  // Follow up u niti originala — naslov se ne sme menjati
+  isReply?: boolean;
 };
 
 // Renderuje se uslovno (kad je otvoren) da stanje uvek krene sveže
@@ -105,6 +126,8 @@ export function ComposeEmailDialog({
   const [attachmentIds, setAttachmentIds] = useState<number[]>(
     draft?.attachmentIds ?? [],
   );
+  // Ima smisla samo kad kontakt već ima poslat mejl (context.replyTo)
+  const [asReply, setAsReply] = useState(true);
   const [mode, setMode] = useState<"now" | "later">(isEdit ? "later" : "now");
   const [scheduledAt, setScheduledAt] = useState(
     draft ? toLocalInputValue(new Date(draft.scheduledAt)) : "",
@@ -166,6 +189,20 @@ export function ComposeEmailDialog({
 
   const tooBig = selectedBytes > MAX_TOTAL_ATTACHMENT_BYTES;
 
+  const suggestion =
+    context?.ok && context.lastScheduledAt
+      ? {
+          at: suggestedSchedule(context.lastScheduledAt, new Date()),
+          sameAsLast: new Date(context.lastScheduledAt) > new Date(),
+        }
+      : null;
+
+  const replyTo = !isEdit && asReply && context?.ok ? context.replyTo : null;
+  // Odgovor nosi naslov originala (server ga svejedno nameće), a šablon tada
+  // menja samo telo
+  const effectiveSubject = replyTo ? replyTo.subject : subject;
+  const subjectLocked = !!replyTo || !!draft?.isReply;
+
   const handleSubmit = () => {
     if (mode === "later" && !scheduledAt) {
       toast.error("Izaberi vreme slanja.");
@@ -176,7 +213,7 @@ export function ComposeEmailDialog({
       to,
       cc,
       bcc,
-      subject,
+      subject: effectiveSubject,
       body,
       attachmentIds,
       // Pri izmeni „odmah" znači: pomeri termin na sad, pa ga cron pošalje u
@@ -192,7 +229,11 @@ export function ComposeEmailDialog({
     startTransition(async () => {
       const result = draft
         ? await updateScheduledEmail(draft.id, payload)
-        : await composeEmail({ contactId, ...payload });
+        : await composeEmail({
+            contactId,
+            ...payload,
+            replyToEmailId: replyTo?.id ?? null,
+          });
 
       if (result.ok) {
         toast.success(result.message);
@@ -296,14 +337,42 @@ export function ComposeEmailDialog({
                 </div>
               )}
 
+              {!isEdit && context.replyTo && (
+                <div className="space-y-1">
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={asReply}
+                      onCheckedChange={(checked) =>
+                        setAsReply(checked === true)
+                      }
+                    />
+                    <span>
+                      Pošalji kao odgovor na prethodni mejl (
+                      {format(new Date(context.replyTo.sentAt), "dd.MM.yyyy.")})
+                    </span>
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    Mejl ide u istu nit kao „{context.replyTo.subject}”, umesto
+                    kao zaseban mejl.
+                  </p>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <Label htmlFor="email-subject">Naslov</Label>
                 <Input
                   id="email-subject"
-                  value={subject}
+                  value={effectiveSubject}
                   onChange={(e) => setSubject(e.target.value)}
+                  disabled={subjectLocked}
                   placeholder="Naslov mejla"
                 />
+                {subjectLocked && (
+                  <p className="text-xs text-muted-foreground">
+                    Odgovor zadržava naslov prethodnog mejla, da bi ostao u
+                    istoj niti.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -371,13 +440,30 @@ export function ComposeEmailDialog({
                 </label>
 
                 {mode === "later" && (
-                  <Input
-                    type="datetime-local"
-                    value={scheduledAt}
-                    min={toLocalInputValue(new Date())}
-                    onChange={(e) => setScheduledAt(e.target.value)}
-                    className="mt-1"
-                  />
+                  <>
+                    <Input
+                      type="datetime-local"
+                      value={scheduledAt}
+                      min={toLocalInputValue(new Date())}
+                      onChange={(e) => setScheduledAt(e.target.value)}
+                      className="mt-1"
+                    />
+                    {suggestion && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setScheduledAt(toLocalInputValue(suggestion.at))
+                        }
+                      >
+                        {suggestion.sameAsLast
+                          ? "Kao prošli put"
+                          : "Kao prošli put, sledeći radni dan"}
+                        : {format(suggestion.at, "dd.MM.yyyy. HH:mm")}
+                      </Button>
+                    )}
+                  </>
                 )}
               </fieldset>
 
@@ -402,7 +488,7 @@ export function ComposeEmailDialog({
                   isPending ||
                   tooBig ||
                   !to.trim() ||
-                  !subject.trim() ||
+                  !effectiveSubject.trim() ||
                   isEmptyHtml(body)
                 }
               >

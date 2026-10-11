@@ -17,6 +17,10 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export const PENDING_ROLE_LABEL = "Na čekanju";
 
+// Mejlovi se ne šalju petkom, subotom ni nedeljom — radni dani za slanje su
+// ponedeljak–četvrtak (1–4 po ISO danima)
+export const SEND_WEEKDAYS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
+
 // Kategorije partnera (db/contacts-categories.sql); NULL = bez kategorije
 export const CONTACT_CATEGORIES = [
   "finansijski",

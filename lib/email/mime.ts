@@ -22,6 +22,10 @@ export type MimeMessage = {
   cc: string[];
   bcc: string[];
   subject: string;
+  // Odgovor na raniji mejl: njegov Message-ID i lanac References, po kojima
+  // klijent primaoca slaže mejlove u istu nit
+  inReplyTo?: string | null;
+  references?: string | null;
   // Tekstualna verzija; jedina verzija ako bodyHtml izostane
   bodyText: string;
   bodyHtml?: string | null;
@@ -195,6 +199,15 @@ export function buildMimeMessage(message: MimeMessage): string {
   }
 
   headers.push(`Subject: ${encodeHeaderValue(message.subject)}`);
+
+  if (message.inReplyTo) {
+    headers.push(`In-Reply-To: ${sanitizeHeader(message.inReplyTo)}`);
+  }
+  if (message.references) {
+    // Dug lanac se prelama između id-jeva (linija zaglavlja ima limit)
+    const ids = sanitizeHeader(message.references).split(/\s+/);
+    headers.push(`References: ${ids.join(`${CRLF} `)}`);
+  }
   headers.push("MIME-Version: 1.0");
 
   const images = message.inlineImages ?? [];

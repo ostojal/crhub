@@ -5,7 +5,12 @@ import type { Database } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret } from "./crypto";
-import { GoogleAuthError, mintAccessToken, sendGmailMessage } from "./google";
+import {
+  getThreadHeaders,
+  GoogleAuthError,
+  mintAccessToken,
+  sendGmailMessage,
+} from "./google";
 import {
   extractInlineImages,
   htmlToText,
@@ -16,6 +21,7 @@ import {
 import { buildMimeMessage, type MimeAttachment } from "./mime";
 import { applyPlaceholders } from "./placeholders";
 import { advanceStatusForEmail } from "./status";
+import { restoreInlineImages } from "./stored-images";
 
 type Client = SupabaseClient<Database>;
 
@@ -84,11 +90,9 @@ async function loadAttachments(
 
   const attachments: MimeAttachment[] = [];
   for (const row of rows) {
-    const { data: file } = await supabase.storage
-      .from(ATTACHMENTS_BUCKET)
-      .download(row.storage_path);
+    const content = await downloadAttachment(supabase, row.storage_path);
 
-    if (!file) {
+    if (!content) {
       return {
         ok: false,
         error: `Prilog „${row.name}” nije mogao da se učita.`,
@@ -98,11 +102,84 @@ async function loadAttachments(
     attachments.push({
       filename: row.name,
       mimeType: row.mime_type,
-      content: new Uint8Array(await file.arrayBuffer()),
+      content,
     });
   }
 
   return { ok: true, attachments };
+}
+
+// Isti prilog ide uz stotine mejlova, a svako skidanje iz Storage-a se plaća
+// kao egress. Putanja nosi vremensku oznaku i fajl se nikad ne menja na istoj
+// putanji, pa je bezbedno pamtiti ga dok god serverless instanca živi.
+const ATTACHMENT_CACHE_MAX_BYTES = 50 * 1024 * 1024;
+const attachmentCache = new Map<string, Uint8Array>();
+let attachmentCacheBytes = 0;
+
+async function downloadAttachment(
+  supabase: Client,
+  storagePath: string,
+): Promise<Uint8Array | null> {
+  const cached = attachmentCache.get(storagePath);
+  if (cached) return cached;
+
+  const { data: file } = await supabase.storage
+    .from(ATTACHMENTS_BUCKET)
+    .download(storagePath);
+  if (!file) return null;
+
+  const content = new Uint8Array(await file.arrayBuffer());
+
+  // Najstariji unosi ispadaju prvi (Map čuva redosled umetanja)
+  while (
+    attachmentCache.size > 0 &&
+    attachmentCacheBytes + content.byteLength > ATTACHMENT_CACHE_MAX_BYTES
+  ) {
+    const [oldestPath, oldest] = attachmentCache.entries().next().value!;
+    attachmentCache.delete(oldestPath);
+    attachmentCacheBytes -= oldest.byteLength;
+  }
+  attachmentCache.set(storagePath, content);
+  attachmentCacheBytes += content.byteLength;
+
+  return content;
+}
+
+type ThreadInfo = {
+  threadId: string;
+  inReplyTo: string | null;
+  references: string | null;
+};
+
+// Follow up ide u nit mejla na koji odgovara. Ako original nije poslat ili
+// je obrisan, mejl prosto ide kao zaseban — slanje se zbog toga ne obara.
+async function resolveThread(
+  supabase: Client,
+  accessToken: string,
+  replyToEmailId: number,
+): Promise<ThreadInfo | null> {
+  const { data: parent } = await supabase
+    .from("emails")
+    .select("status, gmail_message_id, gmail_thread_id")
+    .eq("id", replyToEmailId)
+    .maybeSingle();
+
+  if (!parent || parent.status !== "sent" || !parent.gmail_message_id) {
+    return null;
+  }
+
+  const headers = await getThreadHeaders(accessToken, parent.gmail_message_id);
+
+  return {
+    // Mejlovi poslati pre čuvanja niti su je sami započeli, a Gmailov id
+    // niti je id njenog prvog mejla
+    threadId:
+      headers?.threadId ?? parent.gmail_thread_id ?? parent.gmail_message_id,
+    inReplyTo: headers?.messageId ?? null,
+    references: headers?.messageId
+      ? [headers.references, headers.messageId].filter(Boolean).join(" ")
+      : null,
+  };
 }
 
 // Mejl poslat iz aplikacije se evidentira isto kao ručno kontaktiranje, pa ga
@@ -224,7 +301,7 @@ async function send(
   // Zaštitna mreža: ako je u tekstu ostao {{placeholder}} (npr. iz šablona
   // koji korisnik nije pregledao), zamenjuje se pre slanja
   let subject = email.subject;
-  let body = email.body;
+  let body = await restoreInlineImages(supabase, email.body);
 
   if (email.contact_id) {
     const { data: contact } = await supabase
@@ -244,6 +321,10 @@ async function send(
     return markFailed(supabase, email.id, attachments.error);
   }
 
+  const thread = email.reply_to_email_id
+    ? await resolveThread(supabase, accessToken, email.reply_to_email_id)
+    : null;
+
   // Telo je HTML (formatiran tekst, slike); stariji zapisi su čist tekst i
   // konvertuju se ovde. Nalepljene slike (data: URL) postaju cid: delovi.
   const { html, images } = extractInlineImages(
@@ -258,13 +339,19 @@ async function send(
     cc: email.cc,
     bcc: email.bcc,
     subject,
+    inReplyTo: thread?.inReplyTo,
+    references: thread?.references,
     bodyText: htmlToText(html),
     bodyHtml: html,
     inlineImages: images,
     attachments: attachments.attachments,
   });
 
-  const result = await sendGmailMessage(accessToken, mime);
+  const result = await sendGmailMessage(
+    accessToken,
+    mime,
+    thread?.threadId ?? null,
+  );
   if (!result.ok) {
     return markFailed(supabase, email.id, result.error);
   }
@@ -275,6 +362,7 @@ async function send(
       status: "sent",
       sent_at: new Date().toISOString(),
       gmail_message_id: result.messageId,
+      gmail_thread_id: result.threadId,
       error: null,
     })
     .eq("id", email.id);

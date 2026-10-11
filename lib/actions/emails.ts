@@ -11,11 +11,16 @@ import type { Database } from "@/lib/database.types";
 import { decryptSecret } from "@/lib/email/crypto";
 import { revokeRefreshToken } from "@/lib/email/google";
 import { isEmptyHtml, sanitizeEmailHtml } from "@/lib/email/html";
+import { replySubject } from "@/lib/email/reply";
 import { claimEmail, sendClaimedEmail } from "@/lib/email/send";
 import {
   advanceStatusForEmail,
   revertStatusAfterCancel,
 } from "@/lib/email/status";
+import {
+  restoreInlineImages,
+  storeInlineImages,
+} from "@/lib/email/stored-images";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 import { cleanText, isId, normalizeEmail } from "@/lib/validate";
@@ -60,6 +65,13 @@ export type ComposeContext =
       templates: { id: number; name: string; subject: string; body: string }[];
       ccOptions: { id: number; email: string; label: string | null }[];
       attachments: { id: number; name: string; size_bytes: number }[];
+      // Poslednji mejl koji je pošiljalac iz aplikacije poslao ovom kontaktu
+      // — follow up se nudi kao odgovor na njega, u istoj niti
+      replyTo: { id: number; subject: string; sentAt: string } | null;
+      // Termin koji je pošiljalac poslednji put izabrao pri zakazivanju, da
+      // se serija mejlova lako zakaže za isto vreme. Može biti i prošao —
+      // kompozer tada nudi isto vreme sledećeg radnog dana.
+      lastScheduledAt: string | null;
     }
   | { ok: false; error: string };
 
@@ -78,40 +90,80 @@ export async function getComposeContext(
     return { ok: false, error: NO_PERMISSION };
   }
 
-  const [contactRes, tokenRes, meRes, templatesRes, ccRes, attachmentsRes] =
-    await Promise.all([
-      supabase
-        .from("contacts")
-        .select("id, email, first_name, last_name, company, job_title, city")
-        .eq("id", contactId)
-        .maybeSingle(),
-      supabase
-        .from("google_tokens")
-        .select("google_email, status")
-        .eq("user_id", me.id)
-        .maybeSingle(),
-      supabase
-        .from("users")
-        .select("email_signature")
-        .eq("id", me.id)
-        .maybeSingle(),
-      // Šabloni i prilozi pripadaju projektu — tekst i materijali za
-      // DigiHack se ne nude dok se radi na GreenTour-u
-      supabase
-        .from("email_templates")
-        .select("id, name, subject, body")
-        .eq("project_id", project.id)
-        .order("name", { ascending: true }),
-      supabase
-        .from("cc_bcc_options")
-        .select("id, email, label")
-        .order("email", { ascending: true }),
-      supabase
-        .from("attachment_templates")
-        .select("id, name, size_bytes")
-        .eq("project_id", project.id)
-        .order("name", { ascending: true }),
-    ]);
+  const [
+    contactRes,
+    tokenRes,
+    meRes,
+    templatesRes,
+    ccRes,
+    attachmentsRes,
+    lastSentRes,
+    recentRes,
+  ] = await Promise.all([
+    supabase
+      .from("contacts")
+      .select("id, email, first_name, last_name, company, job_title, city")
+      .eq("id", contactId)
+      .maybeSingle(),
+    supabase
+      .from("google_tokens")
+      .select("google_email, status")
+      .eq("user_id", me.id)
+      .maybeSingle(),
+    supabase
+      .from("users")
+      .select("email_signature")
+      .eq("id", me.id)
+      .maybeSingle(),
+    // Šabloni i prilozi pripadaju projektu — tekst i materijali za
+    // DigiHack se ne nude dok se radi na GreenTour-u
+    supabase
+      .from("email_templates")
+      .select("id, name, subject, body")
+      .eq("project_id", project.id)
+      .order("name", { ascending: true }),
+    supabase
+      .from("cc_bcc_options")
+      .select("id, email, label")
+      .order("email", { ascending: true }),
+    supabase
+      .from("attachment_templates")
+      .select("id, name, size_bytes")
+      .eq("project_id", project.id)
+      .order("name", { ascending: true }),
+    // Samo sopstveni mejlovi: nit postoji u Gmailu onoga ko ju je započeo
+    supabase
+      .from("emails")
+      .select("id, subject, sent_at")
+      .eq("project_id", project.id)
+      .eq("contact_id", contactId)
+      .eq("user_id", me.id)
+      .eq("status", "sent")
+      .not("gmail_message_id", "is", null)
+      .order("sent_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("emails")
+      .select("scheduled_at, created_at")
+      .eq("project_id", project.id)
+      .eq("user_id", me.id)
+      .neq("status", "cancelled")
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ]);
+
+  const lastSent = lastSentRes.data;
+
+  // Baza ne beleži da li je mejl zakazan ili poslat odmah: poslat odmah ima
+  // scheduled_at = trenutak pravljenja, zakazan termin kasniji od toga
+  const lastScheduled = (recentRes.data ?? []).find(
+    (row) =>
+      new Date(row.scheduled_at).getTime() -
+        new Date(row.created_at).getTime() >
+      60_000,
+  );
+  const lastScheduledAt = lastScheduled?.scheduled_at ?? null;
 
   if (!contactRes.data) return { ok: false, error: "Kontakt ne postoji." };
 
@@ -129,6 +181,14 @@ export async function getComposeContext(
     templates: templatesRes.data ?? [],
     ccOptions: ccRes.data ?? [],
     attachments: attachmentsRes.data ?? [],
+    replyTo: lastSent?.sent_at
+      ? {
+          id: lastSent.id,
+          subject: replySubject(lastSent.subject),
+          sentAt: lastSent.sent_at,
+        }
+      : null,
+    lastScheduledAt,
   };
 }
 
@@ -143,6 +203,8 @@ export type ComposeEmailInput = {
   attachmentIds: number[];
   // ISO vreme; bez njega se šalje odmah
   scheduledAt?: string;
+  // Mejl na koji je ovo odgovor (follow up u istoj niti)
+  replyToEmailId?: number | null;
 };
 
 function isIdList(value: unknown, max: number): value is number[] {
@@ -216,8 +278,10 @@ async function parseEmailContent(
     };
   }
 
-  const body = sanitizeEmailHtml(input.body ?? "");
-  if (isEmptyHtml(body)) return { ok: false, error: "Telo mejla je obavezno." };
+  const clean = sanitizeEmailHtml(input.body ?? "");
+  if (isEmptyHtml(clean)) {
+    return { ok: false, error: "Telo mejla je obavezno." };
+  }
 
   let scheduledAt: string | null = null;
   if (input.scheduledAt) {
@@ -271,7 +335,13 @@ async function parseEmailContent(
     }
   }
 
-  return { ok: true, subject, body, to, cc, bcc, scheduledAt };
+  // Slike iz teksta (potpis) se snimaju jednom, a mejl nosi samo referencu
+  const stored = await storeInlineImages(supabase, clean);
+  if (!stored.ok) {
+    return { ok: false, error: "Greška pri čuvanju slika iz mejla." };
+  }
+
+  return { ok: true, subject, body: stored.html, to, cc, bcc, scheduledAt };
 }
 
 export async function composeEmail(
@@ -291,7 +361,34 @@ export async function composeEmail(
   const parsed = await parseEmailContent(supabase, project.id, input);
   if (!parsed.ok) return parsed;
 
-  const { subject, body, cc, bcc, scheduledAt } = parsed;
+  const { body, cc, bcc, scheduledAt } = parsed;
+  let { subject } = parsed;
+
+  let replyToEmailId: number | null = null;
+  if (input.replyToEmailId != null) {
+    if (!isId(input.replyToEmailId)) {
+      return { ok: false, error: "Nepoznat mejl za odgovor." };
+    }
+
+    // Odgovara se samo na sopstveni poslat mejl istom kontaktu
+    const { data: parent } = await supabase
+      .from("emails")
+      .select("id, subject")
+      .eq("id", input.replyToEmailId)
+      .eq("project_id", project.id)
+      .eq("contact_id", input.contactId)
+      .eq("user_id", me.id)
+      .eq("status", "sent")
+      .maybeSingle();
+
+    if (!parent) {
+      return { ok: false, error: "Mejl na koji se odgovara ne postoji." };
+    }
+
+    replyToEmailId = parent.id;
+    // Gmail stavlja mejl u nit samo uz isti naslov
+    subject = replySubject(parent.subject);
+  }
 
   const { data: contact } = await supabase
     .from("contacts")
@@ -318,6 +415,7 @@ export async function composeEmail(
       subject,
       body,
       attachment_ids: input.attachmentIds,
+      reply_to_email_id: replyToEmailId,
       status: "scheduled",
       ...(scheduledAt && { scheduled_at: scheduledAt }),
     })
@@ -385,6 +483,8 @@ export type EmailDetails =
         ccIds: number[];
         bccIds: number[];
         attachmentIds: number[];
+        // Follow up u niti: naslov mora ostati isti kao u originalu
+        isReply: boolean;
       };
     }
   | { ok: false; error: string };
@@ -402,7 +502,7 @@ export async function getEmailDetails(emailId: number): Promise<EmailDetails> {
   const { data: email } = await supabase
     .from("emails")
     .select(
-      "id, user_id, contact_id, to_email, cc, bcc, subject, body, status, scheduled_at, sent_at, error, attachment_ids, contacts(first_name, last_name)",
+      "id, user_id, contact_id, to_email, cc, bcc, subject, body, status, scheduled_at, sent_at, error, attachment_ids, reply_to_email_id, contacts(first_name, last_name)",
     )
     .eq("id", emailId)
     .eq("project_id", project.id)
@@ -443,7 +543,7 @@ export async function getEmailDetails(emailId: number): Promise<EmailDetails> {
       cc: email.cc,
       bcc: email.bcc,
       subject: email.subject,
-      body: email.body,
+      body: await restoreInlineImages(supabase, email.body),
       status: email.status,
       scheduledAt: email.scheduled_at,
       sentAt: email.sent_at,
@@ -452,6 +552,7 @@ export async function getEmailDetails(emailId: number): Promise<EmailDetails> {
       ccIds: idsFor(email.cc),
       bccIds: idsFor(email.bcc),
       attachmentIds: email.attachment_ids,
+      isReply: email.reply_to_email_id !== null,
     },
   };
 }
@@ -472,7 +573,7 @@ export async function updateScheduledEmail(
 
   const { data: existing } = await supabase
     .from("emails")
-    .select("id, user_id, contact_id, status")
+    .select("id, user_id, contact_id, status, reply_to_email_id")
     .eq("id", emailId)
     .eq("project_id", project.id)
     .maybeSingle();
@@ -494,7 +595,8 @@ export async function updateScheduledEmail(
   const { error } = await supabase
     .from("emails")
     .update({
-      subject: parsed.subject,
+      // Izmenjen naslov bi izbacio follow up iz niti originala
+      ...(existing.reply_to_email_id === null && { subject: parsed.subject }),
       body: parsed.body,
       cc: parsed.cc,
       bcc: parsed.bcc,

@@ -1,10 +1,16 @@
 import "server-only";
 
-// Direktni pozivi Google OAuth i Gmail REST endpointa — potrebna su svega tri
-// poziva (razmena koda, obnova tokena, slanje), pa nema razloga za googleapis
-// paket od nekoliko megabajta.
+// Direktni pozivi Google OAuth i Gmail REST endpointa — potrebno je svega
+// nekoliko poziva (razmena koda, obnova tokena, slanje, zaglavlja poslatog
+// mejla), pa nema razloga za googleapis paket od nekoliko megabajta.
 
 export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+// Samo zaglavlja, bez sadržaja mejlova. Treba za follow up kao odgovor: Gmail
+// pri slanju zamenjuje Message-ID svojim, pa se pravi Message-ID originala
+// (za In-Reply-To/References) može samo pročitati. Nije obavezna — bez nje
+// follow up i dalje ide u istu nit kod pošiljaoca, a kod primaoca po naslovu.
+export const GMAIL_METADATA_SCOPE =
+  "https://www.googleapis.com/auth/gmail.metadata";
 
 // CSRF zaštita OAuth toka: state se upisuje u cookie pri kretanju i
 // upoređuje u callback-u
@@ -13,9 +19,12 @@ export const OAUTH_STATE_COOKIE = "gmail_oauth_state";
 const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
-// uploadType=media prima sirov MIME (do 35MB) umesto base64url zapisa u JSON-u
+// Upload endpoint prima sirov MIME (do 35MB) umesto base64url zapisa u JSON-u:
+// uploadType=media za samu poruku, multipart kad uz nju ide i threadId
 const GMAIL_SEND_ENDPOINT =
-  "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=media";
+  "https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send";
+const GMAIL_MESSAGES_ENDPOINT =
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages";
 
 export class GoogleAuthError extends Error {
   constructor(
@@ -56,7 +65,9 @@ export function buildAuthUrl({
     client_id: clientCredentials().id,
     redirect_uri: googleRedirectUri(),
     response_type: "code",
-    scope: `openid email ${GMAIL_SEND_SCOPE}`,
+    scope: `openid email ${GMAIL_SEND_SCOPE} ${GMAIL_METADATA_SCOPE}`,
+    // Već odobrene dozvole ostaju, pa ponovno povezivanje samo dodaje novu
+    include_granted_scopes: "true",
     access_type: "offline",
     prompt: "consent",
     state,
@@ -180,34 +191,124 @@ export async function revokeRefreshToken(refreshToken: string): Promise<void> {
 }
 
 export type GmailSendResult =
-  { ok: true; messageId: string } | { ok: false; error: string };
+  | { ok: true; messageId: string; threadId: string | null }
+  | { ok: false; status: number; error: string };
 
-export async function sendGmailMessage(
+async function postMessage(
   accessToken: string,
   rawMime: string,
+  threadId: string | null,
 ): Promise<GmailSendResult> {
-  const response = await fetch(GMAIL_SEND_ENDPOINT, {
+  let url = `${GMAIL_SEND_ENDPOINT}?uploadType=media`;
+  let contentType = "message/rfc822";
+  let body = rawMime;
+
+  // threadId ne može u sirov MIME, pa ide kao JSON deo pored poruke
+  if (threadId) {
+    const boundary = `crhub_${Math.random().toString(36).slice(2)}`;
+    url = `${GMAIL_SEND_ENDPOINT}?uploadType=multipart`;
+    contentType = `multipart/related; boundary="${boundary}"`;
+    body = [
+      `--${boundary}`,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      JSON.stringify({ threadId }),
+      `--${boundary}`,
+      "Content-Type: message/rfc822",
+      "",
+      rawMime,
+      `--${boundary}--`,
+      "",
+    ].join("\r\n");
+  }
+
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "message/rfc822",
+      "Content-Type": contentType,
     },
-    body: rawMime,
+    body,
   });
 
   const data = (await response.json().catch(() => ({}))) as {
     id?: string;
+    threadId?: string;
     error?: { message?: string };
   };
 
   if (!response.ok || !data.id) {
     return {
       ok: false,
+      status: response.status,
       error:
         data.error?.message ??
         `Gmail je odbio slanje (HTTP ${response.status}).`,
     };
   }
 
-  return { ok: true, messageId: data.id };
+  return { ok: true, messageId: data.id, threadId: data.threadId ?? null };
+}
+
+export async function sendGmailMessage(
+  accessToken: string,
+  rawMime: string,
+  threadId: string | null = null,
+): Promise<GmailSendResult> {
+  const result = await postMessage(accessToken, rawMime, threadId);
+
+  // Nit više ne postoji (npr. original obrisan iz Poslatih) — Gmail odbija
+  // ceo zahtev, pa mejl nije otišao i bezbedno ga je poslati van niti
+  if (
+    !result.ok &&
+    threadId &&
+    (result.status === 400 || result.status === 404)
+  ) {
+    return postMessage(accessToken, rawMime, null);
+  }
+
+  return result;
+}
+
+export type GmailThreadHeaders = {
+  threadId: string;
+  // Pravi Message-ID koji je primalac dobio
+  messageId: string | null;
+  references: string | null;
+};
+
+// Zaglavlja poslatog mejla, za nastavak niti. null kad nalog nije odobrio
+// gmail.metadata (povezan pre ove izmene) ili mejl više ne postoji.
+export async function getThreadHeaders(
+  accessToken: string,
+  gmailMessageId: string,
+): Promise<GmailThreadHeaders | null> {
+  const params = new URLSearchParams({ format: "metadata" });
+  params.append("metadataHeaders", "Message-ID");
+  params.append("metadataHeaders", "References");
+
+  const response = await fetch(
+    `${GMAIL_MESSAGES_ENDPOINT}/${encodeURIComponent(gmailMessageId)}?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  ).catch(() => null);
+
+  if (!response?.ok) return null;
+
+  const data = (await response.json().catch(() => null)) as {
+    threadId?: string;
+    payload?: { headers?: { name: string; value: string }[] };
+  } | null;
+
+  if (!data?.threadId) return null;
+
+  // Ime zaglavlja nije uvek istog oblika (Message-ID / Message-Id)
+  const header = (name: string) =>
+    data.payload?.headers?.find((h) => h.name.toLowerCase() === name)?.value ??
+    null;
+
+  return {
+    threadId: data.threadId,
+    messageId: header("message-id"),
+    references: header("references"),
+  };
 }

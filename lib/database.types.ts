@@ -380,6 +380,27 @@ export interface Database {
           },
         ];
       };
+      email_images: {
+        Row: {
+          hash: string;
+          mime_type: string;
+          data: string;
+          created_at: string;
+        };
+        Insert: {
+          hash: string;
+          mime_type: string;
+          data: string;
+          created_at?: string;
+        };
+        Update: {
+          hash?: string;
+          mime_type?: string;
+          data?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       attachment_templates: {
         Row: {
           id: number;
@@ -456,6 +477,8 @@ export interface Database {
           claimed_at: string | null;
           sent_at: string | null;
           gmail_message_id: string | null;
+          gmail_thread_id: string | null;
+          reply_to_email_id: number | null;
           error: string | null;
           created_at: string;
         };
@@ -475,6 +498,8 @@ export interface Database {
           claimed_at?: string | null;
           sent_at?: string | null;
           gmail_message_id?: string | null;
+          gmail_thread_id?: string | null;
+          reply_to_email_id?: number | null;
           error?: string | null;
           created_at?: string;
         };
@@ -494,6 +519,8 @@ export interface Database {
           claimed_at?: string | null;
           sent_at?: string | null;
           gmail_message_id?: string | null;
+          gmail_thread_id?: string | null;
+          reply_to_email_id?: number | null;
           error?: string | null;
           created_at?: string;
         };

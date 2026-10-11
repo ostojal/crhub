@@ -270,6 +270,7 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
             bccIds: draft.bccIds,
             attachmentIds: draft.attachmentIds,
             scheduledAt: draft.scheduledAt,
+            isReply: draft.isReply,
           }}
           onClose={() => {
             setDraft(null);

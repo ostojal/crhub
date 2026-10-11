@@ -1,6 +1,6 @@
 import "server-only";
 
-import { NOT_NOTE_FILTER } from "@/lib/constants";
+import { NOT_NOTE_FILTER, SEND_WEEKDAYS } from "@/lib/constants";
 import { getContactStatuses, setContactStatus } from "@/lib/contact-status";
 import type { CurrentUser } from "@/lib/dal";
 import type { CommunicationStatus, Database } from "@/lib/database.types";
@@ -11,10 +11,6 @@ type Client = SupabaseClient<Database>;
 
 // Ista zaštita od neograničenog čitanja kao u lib/analytics.ts
 const ROW_LIMIT = 5000;
-
-// Mejlovi se ne šalju petkom, subotom ni nedeljom, pa se ti dani ne broje u
-// "3 dana do follow up-a". Ostaju ponedeljak–četvrtak (1–4 po ISO danima).
-const SEND_WEEKDAYS = new Set([1, 2, 3, 4]);
 
 // Tim radi po beogradskom vremenu, a server po UTC-u; bez ovoga bi mejl
 // poslat u 23:30 pao u pogrešan dan
