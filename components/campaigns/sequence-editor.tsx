@@ -51,7 +51,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 type VariantState = { uid: number; subject: string; body: string };
@@ -131,17 +131,80 @@ export function SequenceEditor({
     variant: number;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+  // Nesačuvane izmene: traka za čuvanje ih prikazuje, a napuštanje strane
+  // traži potvrdu
+  const [dirty, setDirty] = useState(false);
 
-  const update = (stepUid: number, patch: Partial<StepState>) =>
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    // Prelazak na drugu karticu ili stranicu u aplikaciji nije "napuštanje
+    // stranice" za pregledač, pa se presreće klik. Isto i za "Pokreni", koji
+    // bi inače pokrenuo staru, sačuvanu verziju niza.
+    const guard = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      const target = (event.target as HTMLElement | null)?.closest(
+        "a[href], [data-requires-saved]",
+      );
+      if (!target) return;
+      if (target instanceof HTMLAnchorElement) {
+        if (target.target === "_blank" || target.hasAttribute("download"))
+          return;
+        const url = new URL(target.href, window.location.href);
+        if (url.origin !== window.location.origin) return;
+        // Link na istu stranicu (npr. #sidro) ne napušta editor
+        if (
+          url.pathname === window.location.pathname &&
+          url.search === window.location.search
+        ) {
+          return;
+        }
+      }
+      const leave = window.confirm(
+        "Imaš nesačuvane izmene u nizu mejlova. Nastaviti bez njih?\n\n(Otkaži, pa klikni „Sačuvaj niz” da ih sačuvaš.)",
+      );
+      if (!leave) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", guard, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", guard, true);
+    };
+  }, [dirty]);
+
+  const update = (stepUid: number, patch: Partial<StepState>) => {
+    setDirty(true);
     setSteps((current) =>
       current.map((s) => (s.uid === stepUid ? { ...s, ...patch } : s)),
     );
+  };
 
   const updateVariant = (
     stepUid: number,
     variantUid: number,
     patch: Partial<VariantState>,
-  ) =>
+  ) => {
+    const step = steps.find((s) => s.uid === stepUid);
+    const variant = step?.variants.find((v) => v.uid === variantUid);
+    // Editor javlja sadržaj i pri gubitku fokusa — to nije izmena
+    if (
+      variant &&
+      Object.entries(patch).every(
+        ([key, value]) => variant[key as keyof VariantState] === value,
+      )
+    ) {
+      return;
+    }
+    setDirty(true);
     setSteps((current) =>
       current.map((s) =>
         s.uid === stepUid
@@ -154,8 +217,28 @@ export function SequenceEditor({
           : s,
       ),
     );
+  };
 
-  const addStep = () =>
+  // Naslov i tekst za probni mejl — iz editora, sa nesačuvanim izmenama.
+  // Follow up u istoj niti preuzima naslov prvog koraka ("Re: …").
+  const testContent = (stepIndex: number, variantIndex: number) => {
+    const step = steps[stepIndex];
+    const variant =
+      step.variants[Math.min(variantIndex, step.variants.length - 1)];
+    const threaded = stepIndex > 0 && step.sameThread;
+    const firstSubject = steps[0]?.variants[0]?.subject ?? "";
+    return {
+      subject: threaded
+        ? firstSubject.trim()
+          ? replySubject(firstSubject)
+          : ""
+        : variant.subject,
+      body: variant.body,
+    };
+  };
+
+  const addStep = () => {
+    setDirty(true);
     setSteps((current) => [
       ...current,
       {
@@ -165,9 +248,12 @@ export function SequenceEditor({
         variants: [{ uid: nextUid(), subject: "", body: "" }],
       },
     ]);
+  };
 
-  const removeStep = (stepUid: number) =>
+  const removeStep = (stepUid: number) => {
+    setDirty(true);
     setSteps((current) => current.filter((s) => s.uid !== stepUid));
+  };
 
   const addVariant = (step: StepState) => {
     // Nova varijanta kreće kao kopija prve — lakše je menjati nego pisati
@@ -206,6 +292,7 @@ export function SequenceEditor({
       );
       if (result.ok) {
         toast.success(result.message);
+        setDirty(false);
         router.refresh();
       } else {
         toast.error(result.error);
@@ -425,10 +512,17 @@ export function SequenceEditor({
         </p>
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/90 px-4 py-3 backdrop-blur">
+      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur">
         <Button onClick={handleSave} disabled={isPending}>
           {isPending ? "Čuvanje…" : "Sačuvaj niz"}
         </Button>
+        <span
+          className="text-sm text-muted-foreground"
+          role="status"
+          aria-live="polite"
+        >
+          {dirty ? "Imaš nesačuvane izmene." : ""}
+        </span>
       </div>
 
       {preview && steps[preview.step] && (
@@ -447,7 +541,7 @@ export function SequenceEditor({
         <TestDialog
           campaignId={campaignId}
           position={testFor.step + 1}
-          variant={testFor.variant}
+          {...testContent(testFor.step, testFor.variant)}
           accounts={accounts}
           onClose={() => setTestFor(null)}
         />
@@ -532,13 +626,15 @@ function PreviewDialog({
 function TestDialog({
   campaignId,
   position,
-  variant,
+  subject,
+  body,
   accounts,
   onClose,
 }: {
   campaignId: number;
   position: number;
-  variant: number;
+  subject: string;
+  body: string;
   accounts: { id: number; email: string }[];
   onClose: () => void;
 }) {
@@ -552,7 +648,8 @@ function TestDialog({
     startTransition(async () => {
       const result = await sendCampaignTestEmail(campaignId, {
         position,
-        variant,
+        subject,
+        body,
         to,
         accountId: Number(accountId),
       });
@@ -571,8 +668,9 @@ function TestDialog({
         <DialogHeader>
           <DialogTitle>Probni mejl — korak {position}</DialogTitle>
           <DialogDescription>
-            Šalje se sačuvana verzija koraka, sa podacima prvog leada. Sačuvaj
-            niz pre slanja ako si nešto menjao.
+            Šalje se tačno ono što je sada u editoru (i nesačuvane izmene), sa
+            podacima prvog leada i potpisom izabranog naloga. Naslov dobija
+            oznaku [PROBA].
           </DialogDescription>
         </DialogHeader>
         {accounts.length === 0 ? (

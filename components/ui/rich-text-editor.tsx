@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -173,13 +172,25 @@ export function RichTextEditor({
 
   const restoreSelection = () => {
     const editor = editorRef.current;
-    const range = selectionRef.current;
-    if (!editor || !range) return;
-    if (!editor.contains(range.commonAncestorContainer)) return;
-
     const selection = window.getSelection();
-    selection?.removeAllRanges();
-    selection?.addRange(range);
+    if (!editor || !selection) return;
+
+    const range = selectionRef.current;
+    if (range && editor.contains(range.commonAncestorContainer)) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return;
+    }
+
+    // U editor se još nije kliknulo: kursor ide na kraj teksta, inače bi
+    // "Ubaci polje" i slično ostali bez mesta za upis
+    if (!selection.rangeCount || !editor.contains(selection.anchorNode)) {
+      const end = document.createRange();
+      end.selectNodeContents(editor);
+      end.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(end);
+    }
   };
 
   const emitChange = () => {
@@ -246,16 +257,52 @@ export function RichTextEditor({
     emitChange();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!suggestOpen) return;
+  // Lista "Ubaci polje" — sopstvena, ne padajući meni: meni bi preuzeo
+  // fokus, pa polje ne bi imalo gde da se upiše
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const [activeField, setActiveField] = useState(0);
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const fieldsListId = useId();
+
+  useEffect(() => {
+    if (!fieldsOpen) return;
+    const close = (event: MouseEvent) => {
+      if (!fieldsRef.current?.contains(event.target as Node)) {
+        setFieldsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [fieldsOpen]);
+
+  const insertField = (option: PlaceholderOption) => {
+    setFieldsOpen(false);
+    run("insertText", `{{${option.key}}}`);
+  };
+
+  const fieldsKeyDown = (event: KeyboardEvent) =>
     handleSuggestionKey(
       event,
-      suggestions.length,
-      activeSuggestion,
-      setActiveSuggestion,
-      () => insertPlaceholder(suggestions[activeSuggestion]),
-      () => setSuggest(null),
+      placeholders?.length ?? 0,
+      activeField,
+      setActiveField,
+      () => placeholders && insertField(placeholders[activeField]),
+      () => setFieldsOpen(false),
     );
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (suggestOpen) {
+      handleSuggestionKey(
+        event,
+        suggestions.length,
+        activeSuggestion,
+        setActiveSuggestion,
+        () => insertPlaceholder(suggestions[activeSuggestion]),
+        () => setSuggest(null),
+      );
+    } else if (fieldsOpen) {
+      fieldsKeyDown(event);
+    }
   };
 
   const run = (command: string, value?: string) => {
@@ -549,40 +596,42 @@ export function RichTextEditor({
         </ToolbarButton>
 
         {placeholders && placeholders.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 gap-1 px-2"
-                title="Ubaci polje za personalizaciju (ili otkucaj {{)"
-                onMouseDown={keepFocus}
-              >
-                <BracesIcon className="size-4" />
-                <span className="hidden sm:inline">Ubaci polje</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="max-h-72 w-72 overflow-y-auto"
-              onCloseAutoFocus={(event) => event.preventDefault()}
+          <div ref={fieldsRef} className="relative">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2"
+              title="Ubaci polje za personalizaciju (ili otkucaj {{ u tekstu)"
+              aria-haspopup="listbox"
+              aria-expanded={fieldsOpen}
+              aria-controls={fieldsOpen ? fieldsListId : undefined}
+              aria-activedescendant={
+                fieldsOpen ? `${fieldsListId}-${activeField}` : undefined
+              }
+              onMouseDown={keepFocus}
+              onClick={() => {
+                setActiveField(0);
+                setFieldsOpen((open) => !open);
+              }}
+              onKeyDown={(event) => {
+                if (fieldsOpen) fieldsKeyDown(event);
+              }}
             >
-              {placeholders.map((option) => (
-                <DropdownMenuItem
-                  key={option.key}
-                  onSelect={() => run("insertText", `{{${option.key}}}`)}
-                  className="flex flex-col items-start gap-0"
-                >
-                  <span className="font-mono text-xs">{`{{${option.key}}}`}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {option.label}
-                    {option.example ? ` — npr. ${option.example}` : ""}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+              <BracesIcon className="size-4" />
+              <span className="hidden sm:inline">Ubaci polje</span>
+            </Button>
+            {fieldsOpen && (
+              <SuggestionList
+                id={fieldsListId}
+                options={placeholders}
+                active={activeField}
+                onPick={insertField}
+                onHover={setActiveField}
+                className="top-full right-0 mt-1"
+              />
+            )}
+          </div>
         )}
 
         <input

@@ -89,7 +89,12 @@ export function CampaignActions({
           Pauziraj
         </Button>
       ) : (
-        <Button disabled={isPending} onClick={() => changeStatus("active")}>
+        <Button
+          disabled={isPending}
+          onClick={() => changeStatus("active")}
+          // Editor niza traži potvrdu ako ima nesačuvanih izmena
+          data-requires-saved
+        >
           <PlayIcon data-icon="inline-start" />
           {status === "draft" ? "Pokreni kampanju" : "Nastavi"}
         </Button>

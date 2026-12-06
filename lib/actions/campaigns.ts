@@ -14,10 +14,9 @@ import {
 import {
   BUILTIN_PLACEHOLDERS,
   normalizeFieldKey,
-  renderCampaignText,
-  spintaxSeed,
   usedPlaceholders,
 } from "@/lib/campaigns/render";
+import { composeTestEmail } from "@/lib/campaigns/test-email";
 import { isValidTimeZone } from "@/lib/campaigns/time";
 import { parseGender } from "@/lib/email/salutation";
 import { CONTACT_CATEGORIES, COMMUNICATION_STATUSES } from "@/lib/constants";
@@ -30,12 +29,7 @@ import type {
   LeadStatus,
   StepVariant,
 } from "@/lib/database.types";
-import {
-  extractInlineImages,
-  htmlToText,
-  isEmptyHtml,
-  sanitizeEmailHtml,
-} from "@/lib/email/html";
+import { isEmptyHtml, sanitizeEmailHtml } from "@/lib/email/html";
 import {
   restoreInlineImages,
   storeInlineImages,
@@ -993,7 +987,14 @@ export async function updateCampaignLeads(
 
 export async function sendCampaignTestEmail(
   id: number,
-  input: { position: number; variant: number; to: string; accountId: number },
+  input: {
+    position: number;
+    // Naslov i tekst iz editora (i kad nisu sačuvani)
+    subject: string;
+    body: string;
+    to: string;
+    accountId: number;
+  },
 ): Promise<ActionResult> {
   const access = await campaignAccess(id);
   if (!access.ok) return access;
@@ -1002,73 +1003,83 @@ export async function sendCampaignTestEmail(
   const to = normalizeEmail(input.to ?? "") ?? normalizeEmail(me.email);
   if (!to) return { ok: false, error: "Unesi adresu za probni mejl." };
   if (!isId(input.accountId)) return { ok: false, error: "Izaberi nalog." };
+  if (
+    typeof input.subject !== "string" ||
+    typeof input.body !== "string" ||
+    input.subject.length > MAX_SUBJECT_CHARS ||
+    input.body.length > MAX_STEP_BODY_CHARS
+  ) {
+    return { ok: false, error: "Naslov ili tekst je predugačak." };
+  }
+  const position =
+    Number.isInteger(input.position) && input.position >= 1
+      ? input.position
+      : 1;
 
-  const [{ data: step }, { data: account }, { data: sample }] =
-    await Promise.all([
-      supabase
-        .from("campaign_steps")
-        .select("*")
-        .eq("campaign_id", id)
-        .eq("position", input.position)
-        .maybeSingle(),
-      supabase
-        .from("email_accounts")
-        .select("*")
-        .eq("id", input.accountId)
-        .maybeSingle(),
-      supabase
-        .from("campaign_leads")
-        .select(
-          "id, custom_fields, contacts(first_name, last_name, company, job_title, city, gender, vocative)",
-        )
-        .eq("campaign_id", id)
-        .order("id")
-        .limit(1)
-        .maybeSingle(),
-    ]);
+  const [{ data: account }, { data: sample }] = await Promise.all([
+    supabase
+      .from("email_accounts")
+      .select("*")
+      .eq("id", input.accountId)
+      .maybeSingle(),
+    supabase
+      .from("campaign_leads")
+      .select(
+        "id, custom_fields, contacts(first_name, last_name, company, job_title, city, gender, vocative)",
+      )
+      .eq("campaign_id", id)
+      .order("id")
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
-  if (!step)
-    return { ok: false, error: "Sačuvaj niz pre slanja probnog mejla." };
   if (!account) return { ok: false, error: "Nalog ne postoji." };
-  const variant = step.variants[input.variant] ?? step.variants[0];
-  if (!variant) return { ok: false, error: "Korak nema tekst." };
+  if (account.status === "broken") {
+    return {
+      ok: false,
+      error:
+        "Veza sa nalogom je prekinuta — poveži ga ponovo u Email nalozima.",
+    };
+  }
 
-  const contact = sample?.contacts ?? {
-    first_name: "Petar",
-    last_name: "Petrović",
-    company: "Primer d.o.o.",
-    job_title: "Direktor",
-    city: "Beograd",
-  };
-  const render = (text: string, html: boolean) =>
-    renderCampaignText(text, {
-      contact,
-      sender: { full_name: account.from_name, email: account.email },
-      custom: sample?.custom_fields ?? {},
-      seed: spintaxSeed(sample?.id ?? 1, step.position),
-      html,
-    });
-
-  let body = render(variant.body, true).replace(
-    /\{\{\s*odjava\s*\}\}/gi,
-    '<a href="#">odjavite se</a>',
-  );
-  if (account.signature?.trim()) body = `${body}<br><br>${account.signature}`;
-  const html = await restoreInlineImages(supabase, body);
-  const { html: mimeHtml, images } = extractInlineImages(html);
-  const textOnly = access.campaign.text_only;
+  // Slike sačuvane u bazi (crhub-img:) se vraćaju pre sastavljanja mejla
+  const body = await restoreInlineImages(supabase, input.body);
+  const composed = composeTestEmail({
+    subject: input.subject,
+    body,
+    position,
+    contact: sample?.contacts ?? TEST_SAMPLE_CONTACT,
+    custom: sample?.custom_fields ?? {},
+    seedId: sample?.id ?? 1,
+    sender: { full_name: account.from_name, email: account.email },
+    signature: account.signature,
+    textOnly: access.campaign.text_only,
+  });
+  if (!composed.ok) return composed;
 
   const result = await sendFromAccount(account, {
     to,
     cc: [],
     bcc: [],
-    subject: `[PROBA] ${render(variant.subject || "(odgovor u niti)", false)}`,
-    bodyText: htmlToText(mimeHtml),
-    bodyHtml: textOnly ? null : mimeHtml,
-    inlineImages: textOnly ? [] : images,
+    subject: composed.subject,
+    bodyText: composed.bodyText,
+    bodyHtml: composed.bodyHtml,
+    inlineImages: composed.inlineImages,
   });
 
   if (!result.ok)
     return { ok: false, error: `Slanje nije uspelo: ${result.error}` };
-  return { ok: true, message: `Probni mejl je poslat na ${to}.` };
+  const warning = composed.unresolved.length
+    ? ` Pažnja: prvi lead nema ${composed.unresolved.map((k) => `{{${k}}}`).join(", ")}.`
+    : "";
+  return { ok: true, message: `Probni mejl je poslat na ${to}.${warning}` };
 }
+
+// Primer kontakta za probu dok kampanja nema nijednog leada
+const TEST_SAMPLE_CONTACT = {
+  first_name: "Petar",
+  last_name: "Petrović",
+  company: "Primer d.o.o.",
+  job_title: "Direktor",
+  city: "Beograd",
+};

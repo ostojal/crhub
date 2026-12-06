@@ -116,7 +116,8 @@ nikad ne šalje. Ovde automatski završavaju odjavljeni i neisporučive adrese.
   - Rezervna vrednost kad polje je prazno: `{{ime_vokativ | kolega}}`.
   - Spintax, da svaki mejl ne bude identičan: `{Zdravo|Pozdrav|Dobar dan}`.
 - **Pregled** prikazuje mejl popunjen podacima pravog leada, a **Probni mejl**
-  ga šalje na tvoju adresu sa izabranog naloga.
+  ga šalje na tvoju adresu sa izabranog naloga — oba koriste tekst koji je
+  trenutno u editoru, i pre čuvanja.
 
 Kampanja ne kreće ako neki placeholder ne postoji ni kao polje ni kao CSV
 kolona — da ne ode mejl sa „{{imee}}” u tekstu.

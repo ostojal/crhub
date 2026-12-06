@@ -18,6 +18,17 @@ export type PlaceholderOption = {
   example?: string;
 };
 
+// Najčešće korišćena polja idu na vrh liste
+const PRIORITY = [
+  "oslovljavanje",
+  "ime",
+  "ime_vokativ",
+  "poštovani",
+  "dragi",
+  "prezime",
+  "firma",
+];
+
 // Opcije za listu predloga: ugrađena polja sa opisom, pa polja iz CSV-a
 export function placeholderOptions(
   keys: string[],
@@ -25,7 +36,12 @@ export function placeholderOptions(
 ): PlaceholderOption[] {
   const seen = new Set<string>();
   const options: PlaceholderOption[] = [];
-  for (const key of keys) {
+  const rank = (key: string) => {
+    const index = PRIORITY.indexOf(key);
+    return index === -1 ? PRIORITY.length : index;
+  };
+  const ordered = [...keys].sort((a, b) => rank(a) - rank(b));
+  for (const key of ordered) {
     if (seen.has(key)) continue;
     seen.add(key);
     const info = PLACEHOLDER_INFO[key];
