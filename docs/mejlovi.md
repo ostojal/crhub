@@ -152,10 +152,13 @@ Sledeći koraci:
   sekciji **Za poziv**. Nestaje čim se evidentira interakcija tipa _Poziv_.
 - **Dobijen odgovor** u obe sekcije postavlja taj status i sklanja kontakt.
 
-Aplikacija **ne čita Gmail sanduče** — traži se samo dozvola `gmail.send`.
-Odgovor se zato evidentira ručno. Automatska detekcija bi tražila
-`gmail.readonly`, `thread_id` kolonu na `emails` i ponovnu Google verifikaciju
-(restricted scope).
+Odgovor se prepoznaje i **automatski**: cron za kampanje
+(`/api/campaigns/process`, vidi `docs/kampanje.md`) na svakih sat vremena
+proverava Gmail niti mejlova poslatih iz aplikacije u poslednjih 30 dana.
+Koristi samo dozvolu `gmail.metadata` (zaglavlja, ne i sadržaj tuđih poruka).
+Kad nađe odgovor, kontakt dobija status „Dobijen odgovor”, a poruka se vidi u
+**Inbox-u**. Ručno dugme ostaje za odgovore koji stignu drugim putem
+(telefon, LinkedIn, drugi mejl).
 
 ## 6. Provera i rešavanje problema
 

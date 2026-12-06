@@ -259,7 +259,7 @@ export function DataTable<TData>({
             {table.getState().pagination.pageIndex >= 1 && (
               <PaginationItem>
                 <PaginationLink onClick={() => table.setPageIndex(0)}>
-                  <span className="sr-only">First page</span>
+                  <span className="sr-only">Prva strana</span>
                   <ChevronsLeftIcon data-icon="inline-start" />
                 </PaginationLink>
               </PaginationItem>
@@ -311,7 +311,7 @@ export function DataTable<TData>({
                 <PaginationLink
                   onClick={() => table.setPageIndex(pagesCount - 1)}
                 >
-                  <span className="sr-only">Last page</span>
+                  <span className="sr-only">Poslednja strana</span>
                   <ChevronsRightIcon data-icon="inline-end" />
                 </PaginationLink>
               </PaginationItem>

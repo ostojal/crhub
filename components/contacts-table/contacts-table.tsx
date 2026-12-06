@@ -48,11 +48,10 @@ import {
   ChevronsRightIcon,
   NotebookTextIcon,
   PlusIcon,
-  SearchIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { Row } from "@tanstack/react-table";
 import { Button } from "../ui/button";
 import {
@@ -61,7 +60,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { Input } from "../ui/input";
+import { SearchInput } from "../ui/search-input";
 import {
   Pagination,
   PaginationContent,
@@ -97,6 +96,7 @@ type ContactsTableProps = {
   contactsCount: number;
   viewer: Extract<Role, "admin" | "editor">;
   assignees: AssigneeOption[];
+  campaigns: { id: number; name: string }[];
 };
 
 function toEditable(contact: ContactRow): ContactEditable {
@@ -112,6 +112,8 @@ function toEditable(contact: ContactRow): ContactEditable {
     city: contact.city ?? null,
     category: contact.category ?? null,
     notes: contact.notes ?? null,
+    gender: contact.gender ?? null,
+    vocative: contact.vocative ?? null,
   };
 }
 
@@ -220,6 +222,7 @@ export function ContactsTable({
   contactsCount,
   viewer,
   assignees,
+  campaigns,
 }: ContactsTableProps) {
   const router = useRouter();
   const isAdmin = viewer === "admin";
@@ -255,6 +258,7 @@ export function ContactsTable({
   const [rowSelection, setRowSelection] = useState({});
   const [searchValue, setSearchValue] = useState(searchQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const [isSearching, startSearch] = useTransition();
 
   const [assignTarget, setAssignTarget] = useState<AssignTarget | null>(null);
   const [formTarget, setFormTarget] = useState<
@@ -361,8 +365,10 @@ export function ContactsTable({
 
       params.delete("page");
       // replace + bez skrolovanja: kucanje ne pravi istoriju niti pomera stranu
-      router.replace(`?${params.toString()}`, { scroll: false });
-    }, 350);
+      startSearch(() => {
+        router.replace(`?${params.toString()}`, { scroll: false });
+      });
+    }, 300);
 
     return () => clearTimeout(handle);
   }, [searchValue, searchParams, router]);
@@ -421,16 +427,15 @@ export function ContactsTable({
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="relative w-full max-w-sm">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={searchInputRef}
-            value={searchValue}
-            onChange={(event) => setSearchValue(event.target.value)}
-            placeholder="Filtriraj kontakte..."
-            className="pl-9"
-          />
-        </div>
+        <SearchInput
+          inputRef={searchInputRef}
+          value={searchValue}
+          onChange={setSearchValue}
+          label="Pretraga kontakata"
+          placeholder="Ime i prezime, firma, mejl, telefon…"
+          pending={isSearching || searchValue.trim() !== searchQuery}
+          className="max-w-sm"
+        />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -484,6 +489,7 @@ export function ContactsTable({
               .getFilteredSelectedRowModel()
               .rows.map((x) => x.original)}
             viewer={viewer}
+            campaigns={campaigns}
             onAssign={(contacts) => setAssignTarget({ kind: "bulk", contacts })}
             onEditStatus={setStatusTarget}
             onLog={(contacts) =>
@@ -565,7 +571,7 @@ export function ContactsTable({
           {table.getState().pagination.pageIndex >= 1 && (
             <PaginationItem>
               <PaginationLink onClick={() => table.setPageIndex(0)}>
-                <span className="sr-only">First page</span>
+                <span className="sr-only">Prva strana</span>
                 <ChevronsLeftIcon data-icon="inline-start" />
               </PaginationLink>
             </PaginationItem>
@@ -613,7 +619,7 @@ export function ContactsTable({
               <PaginationLink
                 onClick={() => table.setPageIndex(pagesCount - 1)}
               >
-                <span className="sr-only">Last page</span>
+                <span className="sr-only">Poslednja strana</span>
                 <ChevronsRightIcon data-icon="inline-end" />
               </PaginationLink>
             </PaginationItem>

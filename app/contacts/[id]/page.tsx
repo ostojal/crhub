@@ -181,6 +181,8 @@ export default async function ContactDetailPage({
                 city: contact.city,
                 category: contact.category,
                 notes: contact.notes,
+                gender: contact.gender,
+                vocative: contact.vocative,
               }}
               contactName={name}
               currentStatus={status?.communication_status ?? null}

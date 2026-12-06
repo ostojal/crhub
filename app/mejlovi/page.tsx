@@ -40,6 +40,9 @@ export default async function EmailsPage() {
       )
       .eq("project_id", project.id)
       .eq("user_id", me.id)
+      // Mejlovi kampanja i odgovori iz Inbox-a imaju svoje stranice
+      .is("campaign_id", null)
+      .is("account_id", null)
       .order("created_at", { ascending: false })
       .limit(EMAIL_LIMIT),
     getFollowUpQueue(me, project.id),

@@ -20,6 +20,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  PlaceholderInput,
+  placeholderOptions,
+} from "@/components/ui/placeholder-autocomplete";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import {
   composeEmail,
@@ -31,6 +35,7 @@ import { MAX_TOTAL_ATTACHMENT_BYTES, SEND_WEEKDAYS } from "@/lib/constants";
 import { isEmptyHtml, looksLikeHtml, textToHtml } from "@/lib/email/html";
 import {
   applyPlaceholders,
+  PLACEHOLDER_TOKENS,
   type PlaceholderContact,
   type PlaceholderSender,
 } from "@/lib/email/placeholders";
@@ -40,6 +45,9 @@ import { MailIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
+
+// Polja koja kompozer zamenjuje pri slanju
+const COMPOSE_FIELDS = placeholderOptions(PLACEHOLDER_TOKENS);
 
 const NO_TEMPLATE = "none";
 
@@ -360,10 +368,11 @@ export function ComposeEmailDialog({
 
               <div className="space-y-2">
                 <Label htmlFor="email-subject">Naslov</Label>
-                <Input
+                <PlaceholderInput
                   id="email-subject"
                   value={effectiveSubject}
-                  onChange={(e) => setSubject(e.target.value)}
+                  onChange={setSubject}
+                  options={COMPOSE_FIELDS}
                   disabled={subjectLocked}
                   placeholder="Naslov mejla"
                 />
@@ -383,7 +392,8 @@ export function ComposeEmailDialog({
                   defaultValue={body}
                   onChange={setBody}
                   ariaLabel="Tekst mejla"
-                  placeholder="Tekst mejla…"
+                  placeholder="Tekst mejla… (otkucaj {{ za polja kao što je {{oslovljavanje}})"
+                  placeholders={COMPOSE_FIELDS}
                 />
               </div>
 

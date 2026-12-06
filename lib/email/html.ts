@@ -21,10 +21,30 @@ export function textToHtml(value: string): string {
 
 // Čisto tekstualna verzija ide kao multipart/alternative fallback za klijente
 // koji ne prikazuju HTML
+// Link u tekstualnoj verziji: "tekst <adresa>", kao što radi i Gmail — bez
+// toga bi primalac video samo reč "ovde" bez adrese
+function anchorToText(
+  _match: string,
+  doubleQuoted: string | undefined,
+  singleQuoted: string | undefined,
+  inner: string,
+): string {
+  const href = (doubleQuoted ?? singleQuoted ?? "").trim();
+  const label = inner.replace(/<[^>]+>/g, "").trim();
+  if (!href || href.startsWith("#") || /^javascript:/i.test(href)) return inner;
+  const target = href.replace(/^mailto:/i, "");
+  if (!label || label === href || label === target) return target;
+  return `${inner} &lt;${href}&gt;`;
+}
+
 export function htmlToText(html: string): string {
   return html
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(
+      /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
+      anchorToText,
+    )
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
     .replace(/<li[^>]*>/gi, "• ")

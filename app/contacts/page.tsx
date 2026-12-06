@@ -99,8 +99,20 @@ export default async function ContactsPage({
     .eq("role", "user")
     .order("full_name", { ascending: true });
 
-  const [{ data: contacts, error }, { count }, { data: assignees }] =
-    await Promise.all([query, countQuery, assigneesQuery]);
+  // Kampanje u koje se izabrani kontakti mogu dodati (završene se ne nude)
+  const campaignsQuery = supabase
+    .from("campaigns")
+    .select("id, name")
+    .eq("project_id", project.id)
+    .in("status", ["draft", "active", "paused"])
+    .order("created_at", { ascending: false });
+
+  const [
+    { data: contacts, error },
+    { count },
+    { data: assignees },
+    { data: campaigns },
+  ] = await Promise.all([query, countQuery, assigneesQuery, campaignsQuery]);
 
   if (error) {
     return (
@@ -137,6 +149,7 @@ export default async function ContactsPage({
         contactsCount={count ?? 0}
         viewer={me.role as "admin" | "editor"}
         assignees={(assignees ?? []) as AssigneeOption[]}
+        campaigns={campaigns ?? []}
       />
     </div>
   );

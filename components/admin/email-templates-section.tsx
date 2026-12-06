@@ -13,6 +13,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  PlaceholderInput,
+  placeholderOptions,
+} from "@/components/ui/placeholder-autocomplete";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import {
   deleteEmailTemplate,
@@ -31,7 +35,7 @@ export type EmailTemplate = {
   body: string;
 };
 
-const PLACEHOLDER_HINT = PLACEHOLDER_TOKENS.map((t) => `{{${t}}}`).join(", ");
+const TEMPLATE_FIELDS = placeholderOptions(PLACEHOLDER_TOKENS);
 
 export function EmailTemplatesSection({
   templates,
@@ -62,8 +66,10 @@ export function EmailTemplatesSection({
 
       <CardContent className="space-y-3">
         <p className="text-sm text-muted-foreground">
-          U naslovu i telu možeš koristiti: {PLACEHOLDER_HINT} — pri izboru
-          šablona se zamenjuju podacima kontakta.
+          U naslovu i telu možeš koristiti polja kao <code>{"{{ime}}"}</code>,{" "}
+          <code>{"{{oslovljavanje}}"}</code> („Poštovani Predraže”) ili{" "}
+          <code>{"{{firma}}"}</code> — otkucaj {"{{"} u editoru za listu. Pri
+          izboru šablona se zamenjuju podacima kontakta.
         </p>
 
         {templates.length === 0 ? (
@@ -126,6 +132,7 @@ function TemplateDialog({
   onClose: () => void;
 }) {
   const [body, setBody] = useState(template?.body ?? "");
+  const [subject, setSubject] = useState(template?.subject ?? "");
   const [isPending, startTransition] = useTransition();
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -136,7 +143,7 @@ function TemplateDialog({
       const result = await saveEmailTemplate({
         ...(template && { id: template.id }),
         name: String(form.get("name") ?? ""),
-        subject: String(form.get("subject") ?? ""),
+        subject,
         body,
       });
 
@@ -157,7 +164,8 @@ function TemplateDialog({
             {template ? "Izmeni šablon" : "Novi šablon"}
           </DialogTitle>
           <DialogDescription>
-            Dostupni placeholderi: {PLACEHOLDER_HINT}
+            Otkucaj {"{{"} u naslovu ili tekstu da ubaciš polje (ime,
+            oslovljavanje po padežu, firma…).
           </DialogDescription>
         </DialogHeader>
 
@@ -175,11 +183,12 @@ function TemplateDialog({
 
           <div className="space-y-2">
             <Label htmlFor="template-subject">Naslov mejla</Label>
-            <Input
+            <PlaceholderInput
               id="template-subject"
-              name="subject"
+              value={subject}
+              onChange={setSubject}
+              options={TEMPLATE_FIELDS}
               required
-              defaultValue={template?.subject}
               placeholder="Saradnja sa {{firma}}"
             />
           </div>
@@ -190,8 +199,9 @@ function TemplateDialog({
               defaultValue={template?.body ?? ""}
               onChange={setBody}
               ariaLabel="Telo mejla"
-              placeholder="Poštovani {{ime}}, …"
+              placeholder="{{oslovljavanje}}, …"
               minHeight="16rem"
+              placeholders={TEMPLATE_FIELDS}
             />
           </div>
 

@@ -8,6 +8,8 @@ import { getActiveProject, getProjects } from "@/lib/projects";
 import { LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import { FdLogo } from "./fd-logo";
+import { MainNav } from "./main-nav";
+import { QuickSearch } from "./quick-search";
 import { LinkPending } from "./link-pending";
 import { Button } from "./ui/button";
 import {
@@ -36,7 +38,10 @@ export default async function Navbar() {
 
   return (
     <header className="sticky top-0 z-10 border-b border-foreground/10 bg-background/80 py-2 backdrop-blur">
-      <nav className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
+      <nav
+        aria-label="Glavna navigacija"
+        className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4"
+      >
         <div className="flex items-center gap-6">
           <Link href="/" className="flex items-center justify-center gap-4">
             <div className="grid size-10 place-items-center">
@@ -46,28 +51,22 @@ export default async function Navbar() {
             <p className="font-heading font-semibold">{APP_NAME}</p>
           </Link>
 
-          {links.length > 0 && (
-            <div className="hidden items-center gap-1 sm:flex">
-              {links.map((link) => (
-                <Button key={link.href} variant="ghost" size="sm" asChild>
-                  <Link href={link.href}>
-                    {link.label}
-                    <LinkPending />
-                  </Link>
-                </Button>
-              ))}
-            </div>
-          )}
+          {links.length > 0 && <MainNav links={links} />}
         </div>
 
         <div className="flex items-center gap-3">
+          {links.length > 0 && <QuickSearch links={links} />}
+
           <ProjectSwitcher
             projects={projects}
             activeSlug={activeProject?.slug ?? null}
           />
 
           <DropdownMenu>
-            <DropdownMenuTrigger className="flex items-center gap-3">
+            <DropdownMenuTrigger
+              className="flex items-center gap-3 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              aria-label="Meni naloga i navigacija"
+            >
               {image ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img

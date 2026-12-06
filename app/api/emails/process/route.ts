@@ -1,24 +1,11 @@
+import { isCronAuthorized } from "@/lib/cron-auth";
 import { processDueEmails } from "@/lib/email/send";
 import { promoteDueFollowUps } from "@/lib/follow-up";
-import { timingSafeEqual } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import type { NextRequest } from "next/server";
 
 // Slanje jedne serije mejlova sa prilozima ume da potraje
 export const maxDuration = 60;
-
-// Cron je van sesije (poziva ga Supabase pg_cron), pa se autentifikuje tajnom
-function isAuthorized(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-
-  const expected = Buffer.from(`Bearer ${secret}`);
-  const received = Buffer.from(request.headers.get("authorization") ?? "");
-
-  return (
-    expected.length === received.length && timingSafeEqual(expected, received)
-  );
-}
 
 // Cron radi svakog minuta zbog zakazanih mejlova, ali rok za follow up se meri
 // u danima — dovoljno je jednom na sat. Prozor od 5 minuta znači da propao
@@ -28,7 +15,7 @@ function isFollowUpTurn(now = new Date()): boolean {
 }
 
 export async function POST(request: NextRequest) {
-  if (!isAuthorized(request)) {
+  if (!isCronAuthorized(request)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 

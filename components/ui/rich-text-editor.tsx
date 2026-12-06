@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -30,8 +31,16 @@ import {
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
+  filterPlaceholderOptions,
+  handleSuggestionKey,
+  PLACEHOLDER_TRIGGER,
+  SuggestionList,
+  type PlaceholderOption,
+} from "@/components/ui/placeholder-autocomplete";
+import {
   BaselineIcon,
   BoldIcon,
+  BracesIcon,
   ImageIcon,
   ItalicIcon,
   LinkIcon,
@@ -40,7 +49,14 @@ import {
   RemoveFormattingIcon,
   UnderlineIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ClipboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
 import { toast } from "sonner";
 
 // Vrednosti koje prima execCommand("fontSize"); uz styleWithCSS daju
@@ -92,14 +108,30 @@ export function RichTextEditor({
   placeholder,
   minHeight = "12rem",
   ariaLabel,
+  placeholders,
 }: {
   defaultValue: string;
   onChange: (html: string) => void;
   placeholder?: string;
   minHeight?: string;
   ariaLabel?: string;
+  // Polja za personalizaciju: lista predloga posle "{{" i dugme "Ubaci polje"
+  placeholders?: PlaceholderOption[];
 }) {
   const editorRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
+  const [suggest, setSuggest] = useState<{
+    query: string;
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const suggestions = suggest
+    ? filterPlaceholderOptions(placeholders ?? [], suggest.query).slice(0, 8)
+    : [];
+  const suggestOpen = suggestions.length > 0;
   const fileRef = useRef<HTMLInputElement>(null);
   // Izbor teksta se pamti jer ga otvaranje padajućeg menija (veličina, boja)
   // ruši — bez toga bi se komanda primenila na prazan izbor
@@ -152,6 +184,78 @@ export function RichTextEditor({
 
   const emitChange = () => {
     if (editorRef.current) onChange(editorRef.current.innerHTML);
+  };
+
+  // Da li je kursor odmah posle "{{naziv" — tada se otvaraju predlozi
+  const caretTrigger = () => {
+    const editor = editorRef.current;
+    const selection = window.getSelection();
+    if (!editor || !selection?.rangeCount || !selection.isCollapsed)
+      return null;
+    const range = selection.getRangeAt(0);
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE || !editor.contains(node)) return null;
+    const before = (node.textContent ?? "").slice(0, range.startOffset);
+    const match = PLACEHOLDER_TRIGGER.exec(before);
+    if (!match) return null;
+    return { range, node, offset: range.startOffset, match };
+  };
+
+  const detectTrigger = () => {
+    if (!placeholders?.length) return;
+    const trigger = caretTrigger();
+    const wrapper = wrapperRef.current;
+    if (!trigger || !wrapper) {
+      setSuggest(null);
+      return;
+    }
+
+    const box = wrapper.getBoundingClientRect();
+    let rect = trigger.range.getBoundingClientRect();
+    if (!rect.height) {
+      rect = editorRef.current!.getBoundingClientRect();
+    }
+    const left = Math.max(0, Math.min(rect.left - box.left, box.width - 288));
+    // Pri dnu ekrana lista ide iznad reda u kom se kuca
+    const below = window.innerHeight - rect.bottom > 280;
+    setSuggest({
+      query: trigger.match[1],
+      left,
+      ...(below
+        ? { top: rect.bottom - box.top + 4 }
+        : { bottom: box.bottom - rect.top + 4 }),
+    });
+    setActiveSuggestion(0);
+  };
+
+  const insertPlaceholder = (option: PlaceholderOption) => {
+    const trigger = caretTrigger();
+    const selection = window.getSelection();
+    if (!trigger || !selection) return;
+    const { node, offset, match } = trigger;
+    const range = document.createRange();
+    range.setStart(node, offset - match[0].length);
+    // Već otkucana zatvorena zagrada se ne duplira
+    const closing = /^\s*\}\}/.exec((node.textContent ?? "").slice(offset));
+    range.setEnd(node, offset + (closing ? closing[0].length : 0));
+    selection.removeAllRanges();
+    selection.addRange(range);
+    // insertText čuva istoriju za Ctrl+Z
+    document.execCommand("insertText", false, `{{${option.key}}}`);
+    setSuggest(null);
+    emitChange();
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!suggestOpen) return;
+    handleSuggestionKey(
+      event,
+      suggestions.length,
+      activeSuggestion,
+      setActiveSuggestion,
+      () => insertPlaceholder(suggestions[activeSuggestion]),
+      () => setSuggest(null),
+    );
   };
 
   const run = (command: string, value?: string) => {
@@ -334,7 +438,10 @@ export function RichTextEditor({
     event.preventDefault();
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-transparent bg-input/50 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30">
+    <div
+      ref={wrapperRef}
+      className="relative rounded-2xl border border-transparent bg-input/50 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30"
+    >
       <div className="flex flex-wrap items-center gap-1 border-b border-foreground/10 px-2 py-1.5">
         <ToolbarButton label="Podebljano" onClick={() => run("bold")}>
           <BoldIcon className="size-4" />
@@ -441,6 +548,43 @@ export function RichTextEditor({
           <RemoveFormattingIcon className="size-4" />
         </ToolbarButton>
 
+        {placeholders && placeholders.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-2"
+                title="Ubaci polje za personalizaciju (ili otkucaj {{)"
+                onMouseDown={keepFocus}
+              >
+                <BracesIcon className="size-4" />
+                <span className="hidden sm:inline">Ubaci polje</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              className="max-h-72 w-72 overflow-y-auto"
+              onCloseAutoFocus={(event) => event.preventDefault()}
+            >
+              {placeholders.map((option) => (
+                <DropdownMenuItem
+                  key={option.key}
+                  onSelect={() => run("insertText", `{{${option.key}}}`)}
+                  className="flex flex-col items-start gap-0"
+                >
+                  <span className="font-mono text-xs">{`{{${option.key}}}`}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {option.label}
+                    {option.example ? ` — npr. ${option.example}` : ""}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
         <input
           ref={fileRef}
           type="file"
@@ -461,9 +605,21 @@ export function RichTextEditor({
         role="textbox"
         aria-multiline="true"
         aria-label={ariaLabel}
+        aria-autocomplete={placeholders?.length ? "list" : undefined}
+        aria-controls={suggestOpen ? listId : undefined}
+        aria-activedescendant={
+          suggestOpen ? `${listId}-${activeSuggestion}` : undefined
+        }
         data-placeholder={placeholder}
-        onInput={emitChange}
-        onBlur={emitChange}
+        onInput={() => {
+          emitChange();
+          detectTrigger();
+        }}
+        onKeyDown={handleKeyDown}
+        onBlur={() => {
+          emitChange();
+          setSuggest(null);
+        }}
         onPaste={handlePaste}
         style={{ minHeight }}
         className={cn(
@@ -473,6 +629,21 @@ export function RichTextEditor({
           "empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]",
         )}
       />
+
+      {suggestOpen && suggest && (
+        <SuggestionList
+          id={listId}
+          options={suggestions}
+          active={activeSuggestion}
+          onPick={insertPlaceholder}
+          onHover={setActiveSuggestion}
+          style={{
+            left: suggest.left,
+            top: suggest.top,
+            bottom: suggest.bottom,
+          }}
+        />
+      )}
     </div>
   );
 }

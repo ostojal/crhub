@@ -43,7 +43,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="sr-Latn"
       className={cn(
         "h-full",
         "antialiased",
@@ -61,8 +61,21 @@ export default function RootLayout({
             enableSystem
             disableTransitionOnChange
           >
+            {/* Tastaturom se odmah stiže do sadržaja, bez prolaska kroz meni */}
+            <a
+              href="#sadrzaj"
+              className="sr-only z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+            >
+              Preskoči na sadržaj
+            </a>
             <Navbar />
-            {children}
+            <div
+              id="sadrzaj"
+              tabIndex={-1}
+              className="flex flex-1 flex-col outline-none"
+            >
+              {children}
+            </div>
             <Toaster richColors />
           </ThemeProvider>
         </SessionProvider>

@@ -1,3 +1,8 @@
+import {
+  diacriticPattern,
+  phoneDigitsPattern,
+  searchWords,
+} from "@/lib/search-text";
 import { PostgrestFilterBuilder } from "@supabase/supabase-js";
 
 function escapeSearchTerm(searchTerm: string) {
@@ -17,7 +22,8 @@ type BinaryFilter = {
     | "ilike"
     | "not.ilike"
     | "like"
-    | "not.like";
+    | "not.like"
+    | "imatch";
   value: unknown;
 };
 
@@ -36,7 +42,10 @@ type SearchFilter = {
 
 function formatPostgrestValue(value: unknown) {
   if (typeof value === "string") {
-    return /[,()]/.test(value) ? `"${value}"` : value;
+    // Zarez, zagrade i ostali posebni znakovi bi pokvarili or(...) izraz
+    return /[,()[\]{}|:"\\]/.test(value)
+      ? `"${value.replace(/["\\]/g, "\\$&")}"`
+      : value;
   }
 
   return `${value}`;
@@ -63,7 +72,10 @@ function toPostgrestExpression(filter: ColumnFilter | SearchFilter): string {
  * Parse the free-text search syntax used by the contacts page.
  *
  * Supported forms:
- * - Plain text: `term` matches `first_name`, `last_name`, `company`, `job_title`, and `city` with `ilike`.
+ * - Plain text: every word must appear in one of `first_name`, `last_name`,
+ *   `company`, `job_title`, `city`, `email`, `phone`, `mobile_phone`
+ *   (any order, with or without diacritics: "petrovic marko" finds
+ *   "Marko Petrović").
  * - Field filters: `field=value`
  * - Negated field filters: `field!=value`
  * - Unary presence filters: bare keywords like `kontakt`, `notes`
@@ -359,26 +371,49 @@ export function createSearchFilter(
     };
   }
 
-  const escapedSearchTerm = escapeSearchTerm(searchTerm);
-  // default search filter
+  // Podrazumevana pretraga: svaka reč mora da se nađe u nekoj od kolona
+  // (ime i prezime, firma, mejl…), redosled i kvačice nisu bitni
+  const words = searchWords(searchTerm);
+  if (words.length === 0) return null;
+
   return {
-    type: "or",
-    filters: [
-      ...[
-        "first_name",
-        "last_name",
-        "company",
-        "job_title",
-        "city",
-      ].map<ColumnFilter>((col) => ({
-        kind: "binary",
-        column: col,
-        operator: "ilike",
-        value: `%${escapedSearchTerm}%`,
-      })),
-    ],
+    type: "and",
+    filters: words.map<SearchFilter>((word) => {
+      const phone = phoneDigitsPattern(word);
+      return {
+        type: "or",
+        filters: [
+          ...DEFAULT_SEARCH_COLUMNS.map<ColumnFilter>((column) => ({
+            kind: "binary",
+            column,
+            operator: "imatch",
+            value: diacriticPattern(word),
+          })),
+          // Telefon u drugom formatu (sa/bez razmaka, 0 ili +381)
+          ...(phone
+            ? ["phone", "mobile_phone"].map<ColumnFilter>((column) => ({
+                kind: "binary",
+                column,
+                operator: "imatch",
+                value: phone,
+              }))
+            : []),
+        ],
+      };
+    }),
   };
 }
+
+const DEFAULT_SEARCH_COLUMNS = [
+  "first_name",
+  "last_name",
+  "company",
+  "job_title",
+  "city",
+  "email",
+  "phone",
+  "mobile_phone",
+];
 
 export function applyFilter<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
