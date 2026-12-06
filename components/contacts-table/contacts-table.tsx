@@ -97,6 +97,7 @@ type ContactsTableProps = {
   contactsCount: number;
   viewer: Extract<Role, "admin" | "editor">;
   assignees: AssigneeOption[];
+  campaigns: { id: number; name: string }[];
 };
 
 function toEditable(contact: ContactRow): ContactEditable {
@@ -220,6 +221,7 @@ export function ContactsTable({
   contactsCount,
   viewer,
   assignees,
+  campaigns,
 }: ContactsTableProps) {
   const router = useRouter();
   const isAdmin = viewer === "admin";
@@ -484,6 +486,7 @@ export function ContactsTable({
               .getFilteredSelectedRowModel()
               .rows.map((x) => x.original)}
             viewer={viewer}
+            campaigns={campaigns}
             onAssign={(contacts) => setAssignTarget({ kind: "bulk", contacts })}
             onEditStatus={setStatusTarget}
             onLog={(contacts) =>

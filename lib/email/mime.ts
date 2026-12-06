@@ -26,6 +26,12 @@ export type MimeMessage = {
   // klijent primaoca slaže mejlove u istu nit
   inReplyTo?: string | null;
   references?: string | null;
+  // Sopstveni Message-ID (SMTP ga ne dodaje sam; Gmail API ga zamenjuje
+  // svojim) i datum — Gmail API ga dodaje, SMTP server ne mora
+  messageId?: string | null;
+  date?: Date | null;
+  // Dodatna zaglavlja, npr. List-Unsubscribe za kampanje
+  extraHeaders?: [string, string][];
   // Tekstualna verzija; jedina verzija ako bodyHtml izostane
   bodyText: string;
   bodyHtml?: string | null;
@@ -207,6 +213,16 @@ export function buildMimeMessage(message: MimeMessage): string {
     // Dug lanac se prelama između id-jeva (linija zaglavlja ima limit)
     const ids = sanitizeHeader(message.references).split(/\s+/);
     headers.push(`References: ${ids.join(`${CRLF} `)}`);
+  }
+  if (message.messageId) {
+    headers.push(`Message-ID: ${sanitizeHeader(message.messageId)}`);
+  }
+  if (message.date) {
+    headers.push(`Date: ${message.date.toUTCString().replace("GMT", "+0000")}`);
+  }
+  for (const [name, value] of message.extraHeaders ?? []) {
+    const cleanName = name.replace(/[^A-Za-z0-9-]/g, "");
+    if (cleanName) headers.push(`${cleanName}: ${sanitizeHeader(value)}`);
   }
   headers.push("MIME-Version: 1.0");
 

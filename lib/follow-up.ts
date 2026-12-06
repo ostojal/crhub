@@ -219,6 +219,14 @@ async function loadLastContacts(
   // Status se dohvata posebno: ugnežđen unutar kontakta koji je i sam
   // ugnežđen u mejl, tražio bi filter po punoj putanji da ne bi pokupio i
   // statuse sa drugih projekata
+  // Kontakte koje trenutno vodi kampanja ne treba ručno follow up-ovati —
+  // kampanja sama šalje naredne korake. Kad se niz završi bez odgovora,
+  // kontakt se ovde ponovo pojavljuje (npr. za poziv).
+  const inCampaign = await contactsInRunningCampaigns(supabase, projectId, [
+    ...byContact.keys(),
+  ]);
+  for (const contactId of inCampaign) byContact.delete(contactId);
+
   const statuses = await getContactStatuses(supabase, projectId, [
     ...byContact.keys(),
   ]);
@@ -228,6 +236,36 @@ async function loadLastContacts(
   }
 
   return [...byContact.values()];
+}
+
+async function contactsInRunningCampaigns(
+  supabase: Client,
+  projectId: number,
+  contactIds: number[],
+): Promise<Set<number>> {
+  const result = new Set<number>();
+  if (contactIds.length === 0) return result;
+
+  // Bez db/campaigns.sql upit vraća grešku — tada nema ni kampanja
+  const { data: campaigns } = await supabase
+    .from("campaigns")
+    .select("id")
+    .eq("project_id", projectId)
+    .in("status", ["active", "paused"]);
+  const campaignIds = (campaigns ?? []).map((c) => c.id);
+  if (campaignIds.length === 0) return result;
+
+  for (let i = 0; i < contactIds.length; i += 300) {
+    const { data } = await supabase
+      .from("campaign_leads")
+      .select("contact_id")
+      .in("campaign_id", campaignIds)
+      .in("status", ["active", "paused"])
+      .in("contact_id", contactIds.slice(i, i + 300));
+    for (const row of data ?? []) result.add(row.contact_id);
+  }
+
+  return result;
 }
 
 function toItem(row: LastContact): FollowUpItem {

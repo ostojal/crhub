@@ -75,6 +75,25 @@ export function applyPlaceholders(
   });
 }
 
+// Vrednost jednog placeholdera (bez zagrada), ili null kad je nepoznat.
+// Kampanje ga koriste za sopstvenu sintaksu sa rezervnom vrednošću i
+// dodatnim poljima iz CSV-a (lib/campaigns/render.ts).
+export function resolvePlaceholder(
+  token: string,
+  contact: PlaceholderContact,
+  sender?: PlaceholderSender | null,
+): string | null {
+  const key = token.toLowerCase();
+
+  const resolveContact = CONTACT_RESOLVERS[key];
+  if (resolveContact) return resolveContact(contact).trim();
+
+  const resolveSender = SENDER_RESOLVERS[key];
+  if (resolveSender && sender) return resolveSender(sender).trim();
+
+  return null;
+}
+
 export function hasUnknownPlaceholders(text: string): boolean {
   for (const match of text.matchAll(PLACEHOLDER_PATTERN)) {
     const key = match[1].toLowerCase();

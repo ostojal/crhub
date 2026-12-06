@@ -1,0 +1,233 @@
+# Email kampanje (hladni mejlovi sa follow up-ovima)
+
+Modul **Kampanje** šalje automatizovane nizove mejlova sa više naloga
+(Gmail i bilo koji SMTP), sam prepoznaje odgovore i zaustavlja follow up-ove
+čim neko odgovori. Odgovori sa svih naloga stižu u jedan **Inbox**.
+
+Pristup:
+
+| Uloga    | Kampanje i leadovi | Email nalozi | Inbox                                   |
+| -------- | ------------------ | ------------ | --------------------------------------- |
+| admin    | da                 | da           | svi odgovori na projektu                |
+| urednik  | da                 | samo pregled | svi odgovori na projektu                |
+| korisnik | ne                 | ne           | samo odgovori na mejlove koje je poslao |
+
+## 1. Podešavanje (jednom)
+
+Redosled je bitan.
+
+1. **Baza** — u Supabase SQL editoru pokreni `db/campaigns.sql`, **pre
+   deploy-a nove verzije**. Stranica `/mejlovi` već filtrira po novim
+   kolonama, pa bez ove skripte puca. Skripta je idempotentna.
+2. **Deploy** aplikacije (Vercel).
+3. **Cron** — u `db/campaigns-cron.sql` zameni `YOUR_APP_URL` i
+   `YOUR_CRON_SECRET` (ista vrednost kao env var `CRON_SECRET`), pa je pokreni
+   u SQL editoru. Poziva `/api/campaigns/process` svakog minuta: šalje dospele
+   mejlove i čita nove odgovore. Postojeći cron za `/api/emails/process`
+   ostaje kakav jeste.
+4. **Env var (opciono)** — `TRACKING_SECRET` (`openssl rand -hex 32`) potpisuje
+   linkove za praćenje klikova. Ako ga nema, koristi se `GOOGLE_TOKEN_ENC_KEY`.
+   `APP_URL` mora biti javni domen aplikacije — od njega se prave linkovi za
+   odjavu i praćenje.
+5. **Google Cloud (samo za Gmail naloge u kampanjama)** — na _OAuth consent
+   screen_ dodaj scope `https://www.googleapis.com/auth/gmail.readonly`.
+   Google ga vodi kao _restricted_; za neverifikovanu internu aplikaciju to
+   znači isti ekran „Google hasn't verified this app” kao i do sada i limit
+   od 100 korisnika. Redirect URI je isti (`/api/google/callback`) — ništa
+   novo se ne dodaje.
+
+## 2. Email nalozi (`Kampanje → Email nalozi`)
+
+Admin povezuje naloge sa kojih kampanje šalju. Svaki nalog ima svoj dnevni
+limit, razmak između mejlova, potpis i postepeno zagrevanje.
+
+**Gmail / Google Workspace** — dugme _Poveži Gmail_. Može bilo koji Google
+nalog, ne mora biti onaj kojim si prijavljen. Slanje i čitanje idu preko
+Gmail API-ja, pa nema lozinki.
+
+**SMTP / IMAP** — dugme _Dodaj SMTP nalog_, sa gotovim podešavanjima za:
+
+| Provajder                          | Napomena                                                                                                                     |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Gmail (app lozinka)                | Uključi 2FA, pa napravi _App password_ na myaccount.google.com → Security. Obična lozinka ne radi.                           |
+| Outlook / Microsoft 365            | Admin domena mora da uključi _Authenticated SMTP_ za nalog (Microsoft ga podrazumevano gasi). OAuth za Outlook nije podržan. |
+| Zoho                               | Koristi app lozinku ako je uključena 2FA.                                                                                    |
+| Yahoo                              | Obavezna app lozinka.                                                                                                        |
+| Ostalo (cPanel, hosting, Mailgun…) | Upiši host i port koje daje hosting. Port 465 = SSL, 587 = STARTTLS.                                                         |
+
+Pre čuvanja aplikacija se prijavljuje na SMTP (i IMAP, ako je unet) i javlja
+tačnu grešku ako nešto ne valja. Lozinke se čuvaju šifrovano
+(`GOOGLE_TOKEN_ENC_KEY`).
+
+**IMAP nije obavezan**, ali bez njega aplikacija ne vidi odgovore sa tog
+naloga — follow up-ovi bi išli i onima koji su već odgovorili. Takav nalog
+ima oznaku „Ne čita odgovore”.
+
+**Limiti** — preporuka za hladne mejlove je 30–50 mejlova dnevno po nalogu i
+razmak od nekoliko minuta. Kapacitet se povećava brojem naloga, ne limitom.
+**Postepeno zagrevanje** kreće od 5 mejlova prvog dana i dodaje 3 svakog
+sledećeg dok ne stigne do limita.
+
+Ako nalog prestane da radi (promenjena lozinka, opozvan pristup), dobija
+status „Veza prekinuta”, kampanje ga preskaču, a na stranici naloga stoji
+razlog. Rešava se ponovnim povezivanjem.
+
+**Lista blokiranih** (na dnu iste stranice) — adrese ili celi domeni kojima se
+nikad ne šalje. Ovde automatski završavaju odjavljeni i neisporučive adrese.
+
+## 3. Kampanja
+
+`Kampanje → Nova kampanja`. Kampanja pripada aktivnom projektu.
+
+### Niz mejlova
+
+- Do 10 koraka. Za svaki korak se bira posle koliko dana od prethodnog ide
+  (follow up „posle X dana ako nema odgovora”).
+- **Ista nit** — follow up ide kao odgovor na prethodni mejl (isti naslov sa
+  „Re:”), kod primaoca u istoj konverzaciji. Isključi za mejl sa novim
+  naslovom.
+- **A/B varijante** — do 5 varijanti po koraku; leadovi se ravnomerno dele, a
+  Pregled pokazuje rezultate po varijanti.
+- **Personalizacija**: `{{ime}}`, `{{prezime}}`, `{{firma}}`, `{{pozicija}}`,
+  `{{grad}}`, `{{moje_ime}}`… kao u kompozeru, plus sve dodatne kolone iz CSV
+  importa (npr. `{{web_sajt}}`).
+  - Rezervna vrednost kad polje je prazno: `{{ime | Poštovani}}`.
+  - Spintax, da svaki mejl ne bude identičan: `{Zdravo|Pozdrav|Dobar dan}`.
+  - `{{odjava}}` postavlja link za odjavu na mesto koje izabereš; bez njega
+    se link dodaje na dno mejla.
+- **Pregled** prikazuje mejl popunjen podacima pravog leada, a **Probni mejl**
+  ga šalje na tvoju adresu sa izabranog naloga.
+
+Kampanja ne kreće ako neki placeholder ne postoji ni kao polje ni kao CSV
+kolona — da ne ode mejl sa „{{imee}}” u tekstu.
+
+### Leadovi
+
+- **Dodaj iz kontakata** — filter po kategoriji, statusu u projektu i
+  pretrazi. Podrazumevano preskače kontakte koji su već u drugoj kampanji.
+- **Uvezi CSV** — prepoznaje zarez, tačku-zarez (Excel) i tab. Kolone se
+  povezuju sa poljima (Email, Ime, Firma…), a ostale postaju polja za
+  personalizaciju. Postojeći kontakti se nalaze po mejlu, novi se prave u
+  CRM-u. Do 5000 redova po uvozu.
+- Iz tabele **Kontakti** izabrane kontakte šalje u kampanju dugme **Dodaj u
+  kampanju**.
+- Masovne akcije u tabeli leadova: pauziraj, nastavi, kreni ispočetka, ukloni.
+
+Adrese sa liste blokiranih se ne dodaju. Isti mejl se u istoj kampanji
+pojavljuje samo jednom.
+
+### Podešavanja
+
+- **Nalozi (rotacija)** — novi leadovi se raspoređuju na nalog sa najviše
+  slobodnog kapaciteta tog dana. Follow up uvek ide sa istog naloga kao prvi
+  mejl, inače ne bi bio u istoj niti.
+- **Raspored** — dani i vreme slanja, u vremenskoj zoni kampanje (za strane
+  tržišne kampanje izaberi njihovu zonu).
+- **Limiti** — dnevni maksimum kampanje i, opciono, novih leadova dnevno.
+  Follow up-ovi imaju prednost nad novim leadovima. Pored toga važi limit
+  svakog naloga.
+- **Zaustavi na odgovor** (preporučeno), **zaustavi i na automatski odgovor**,
+  **link za odjavu**, **praćenje otvaranja** i **klikova**.
+
+## 4. Kako slanje radi
+
+Cron se budi svakog minuta. Za svaku aktivnu kampanju čiji je prozor za
+slanje otvoren:
+
+1. Uzima leadove kojima je došao red (prvo follow up-ovi, pa novi).
+2. Preskače lead čiji kontakt u CRM-u ima zatvoren status (Dobijen odgovor,
+   Na čekanju, Prihvaćeno, Odbijeno) i adrese sa liste blokiranih.
+3. Bira nalog koji sme da šalje (dnevni limit, zagrevanje i razmak između
+   mejlova, produžen nasumično do 50% da slanje ne bi izgledalo mašinski) i
+   šalje.
+4. Po slanju zakazuje sledeći korak za X dana. Posle poslednjeg koraka lead je
+   „Niz završen”.
+
+Svaki poslat mejl se upisuje kao kontaktiranje u CRM-u (istorija kontakta,
+analitika), a kontakt dobija status kao kod ručnog slanja.
+
+Greške:
+
+- adresa ne postoji (server odbije primaoca ili stigne bounce) → lead
+  „Neisporučivo”, adresa ide na listu blokiranih;
+- pogrešna lozinka ili opozvan pristup → nalog „Veza prekinuta”, njegovi
+  leadovi čekaju;
+- privremena greška (mreža, limit provajdera) → novi pokušaj kasnije; posle 3
+  neuspeha lead dobija status „Greška” i može se nastaviti ručno.
+
+Dvostruko slanje istog koraka je onemogućeno i na nivou baze.
+
+## 5. Prepoznavanje odgovora i Inbox
+
+Cron na svakih 5 minuta čita sandučiće povezanih naloga (Gmail API ili
+IMAP) i traži poruke koje su odgovor na mejl iz kampanje: po zaglavljima niti
+(`In-Reply-To`/`References`), po Gmail niti i po adresi pošiljaoca. Ostala
+pošta se ne čita dalje od zaglavlja i ne čuva se.
+
+Kad stigne odgovor:
+
+- niz za taj lead staje (status „Odgovorio”);
+- kontakt u CRM-u dobija status „Dobijen odgovor” i belešku u istoriji;
+- poruka se pojavljuje u **Inbox-u**.
+
+Automatski odgovori („van kancelarije”) se prepoznaju posebno i po
+podrazumevanom podešavanju ne prekidaju niz. Bounce poruke označavaju lead
+kao neisporučiv.
+
+Isto važi i za mejlove poslate ručno iz kompozera: aplikacija na svakih sat
+vremena proverava Gmail niti poslatih mejlova (dozvola `gmail.metadata`, koju
+lični Gmail već ima) i javlja odgovore u Inbox i u CRM.
+
+**Inbox** (`/inbox`):
+
+- filteri: nepročitano, odgovori, automatski, neisporučeno, po oznaci i po
+  kampanji;
+- cela prepiska sa osobom na jednom mestu;
+- **odgovor iz aplikacije** — ide sa istog naloga, u istu nit;
+- **oznake**: Zainteresovan, Sastanak zakazan, Javiti se kasnije, Nije
+  zainteresovan, Pogrešna osoba, Van kancelarije. „Zainteresovan” postavlja
+  oznaku interesa na kontakt, a „Nije zainteresovan” status „Odbijeno”.
+
+## 6. Odjava i isporučivost
+
+- Svaki mejl kampanje ima zaglavlje `List-Unsubscribe` sa odjavom jednim
+  klikom (zahtev Gmail-a i Yahoo-a za masovne pošiljaoce) i, ako je
+  uključeno, link u tekstu. Odjava radi bez prijave i odmah stavlja adresu na
+  listu blokiranih u svim kampanjama.
+- Praćenje otvaranja je podrazumevano isključeno. Nevidljiva slika i
+  preusmereni linkovi mogu da pošalju mejl u spam, a Apple Mail i Gmail
+  otvaraju slike sami, pa su brojke otvaranja približne. Odgovori su pouzdana
+  mera.
+- Za domene sa kojih se šalje podesi **SPF, DKIM i DMARC** kod provajdera
+  domena. Bez toga deo mejlova završava u spamu bez obzira na aplikaciju.
+
+## 7. Šta ne postoji (u odnosu na Instantly)
+
+- **Mreža za zagrevanje** (warmup pool, gde nalozi međusobno razmenjuju i
+  „spasavaju” mejlove iz spama) — to je zasebna infrastruktura sa hiljadama
+  naloga. Ovde postoji samo postepeno povećanje broja mejlova; za pravi
+  warmup može se koristiti spoljni servis paralelno.
+- **Baza leadova** i obogaćivanje podataka — leadovi dolaze iz CRM-a ili CSV-a.
+- **Outlook OAuth** — Microsoft nalozi se povezuju preko SMTP/IMAP.
+- **AI razvrstavanje odgovora** — oznake se postavljaju ručno (automatski se
+  prepoznaju samo bounce i „van kancelarije”).
+
+## 8. Provera i problemi
+
+```sql
+-- da li cron radi
+select jobname, schedule, active from cron.job;
+select id, status_code, content, created
+  from net._http_response order by id desc limit 5;
+```
+
+`content` poslednjih odgovora pokazuje koliko je mejlova poslato i koliko
+odgovora pročitano u tom krugu.
+
+| Simptom                                               | Uzrok i rešenje                                                                                                         |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Kampanja je aktivna, a ništa ne ide                   | Van prozora za slanje (vidi „Sledeći prozor” ispod naziva), nalozi su na dnevnom limitu ili nijedan nalog nije izabran. |
+| Nalog ima „Veza prekinuta”                            | Promenjena lozinka / opozvan pristup. Poveži ponovo (Gmail) ili izmeni lozinku (SMTP).                                  |
+| Odgovori se ne pojavljuju                             | Nalog nema IMAP ili Gmail nalog nema dozvolu za čitanje (poveži ponovo). Greška čitanja stoji na kartici naloga.        |
+| Outlook javlja „SmtpClientAuthentication is disabled” | U Microsoft 365 admin centru uključi _Authenticated SMTP_ za taj nalog.                                                 |
+| `/mejlovi` javlja grešku posle deploy-a               | Nije pokrenut `db/campaigns.sql`.                                                                                       |

@@ -12,9 +12,18 @@ export const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
 export const GMAIL_METADATA_SCOPE =
   "https://www.googleapis.com/auth/gmail.metadata";
 
+// Čitanje sandučeta — potrebno nalozima za kampanje da bi aplikacija videla
+// odgovore (Unibox) i zaustavila follow up-ove. Traži se samo pri povezivanju
+// naloga za kampanje, ne i za lični Gmail u kompozeru.
+export const GMAIL_READONLY_SCOPE =
+  "https://www.googleapis.com/auth/gmail.readonly";
+
 // CSRF zaštita OAuth toka: state se upisuje u cookie pri kretanju i
 // upoređuje u callback-u
 export const OAUTH_STATE_COOKIE = "gmail_oauth_state";
+// Povezivanje naloga za kampanje ide kroz isti callback (isti redirect URI u
+// Google Cloud-u), a prepoznaje se po ovom kolačiću
+export const OAUTH_ACCOUNT_STATE_COOKIE = "gmail_account_oauth_state";
 
 const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -77,6 +86,22 @@ export function buildAuthUrl({
   return `${AUTH_ENDPOINT}?${params.toString()}`;
 }
 
+// Nalog za kampanje: bilo koji Google nalog (ne mora biti nalog kojim je
+// korisnik prijavljen), sa dozvolom za slanje i čitanje
+export function buildAccountAuthUrl({ state }: { state: string }): string {
+  const params = new URLSearchParams({
+    client_id: clientCredentials().id,
+    redirect_uri: googleRedirectUri(),
+    response_type: "code",
+    scope: `openid email profile ${GMAIL_SEND_SCOPE} ${GMAIL_READONLY_SCOPE}`,
+    access_type: "offline",
+    prompt: "consent select_account",
+    state,
+  });
+
+  return `${AUTH_ENDPOINT}?${params.toString()}`;
+}
+
 type TokenResponse = {
   access_token?: string;
   refresh_token?: string;
@@ -101,8 +126,27 @@ function readIdTokenEmail(idToken: string | undefined): string | null {
   }
 }
 
+function readIdTokenName(idToken: string | undefined): string | null {
+  const payload = idToken?.split(".")[1];
+  if (!payload) return null;
+
+  try {
+    const json = Buffer.from(payload, "base64url").toString("utf8");
+    const claims = JSON.parse(json) as { name?: string };
+    return claims.name?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export type ExchangeResult =
-  | { ok: true; refreshToken: string; googleEmail: string }
+  | {
+      ok: true;
+      refreshToken: string;
+      googleEmail: string;
+      googleName: string | null;
+      scope: string;
+    }
   | { ok: false; error: string };
 
 export async function exchangeCode(code: string): Promise<ExchangeResult> {
@@ -148,7 +192,13 @@ export async function exchangeCode(code: string): Promise<ExchangeResult> {
     return { ok: false, error: "Google nije vratio email adresu naloga." };
   }
 
-  return { ok: true, refreshToken: data.refresh_token, googleEmail };
+  return {
+    ok: true,
+    refreshToken: data.refresh_token,
+    googleEmail,
+    googleName: readIdTokenName(data.id_token),
+    scope: data.scope ?? "",
+  };
 }
 
 // Access token živi sat vremena, pa se ne čuva — pravi se pred svako slanje

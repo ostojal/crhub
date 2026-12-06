@@ -28,6 +28,170 @@ export type InterestTag = "Bili zainteresovani" | "Za sledeći projekat";
 export type EmailStatus =
   "scheduled" | "sending" | "sent" | "failed" | "cancelled";
 
+// --- Kampanje (db/campaigns.sql) ---
+// Tabele za kampanje su opisane kraće: Insert traži samo kolone bez
+// podrazumevane vrednosti u bazi, sve ostalo je opciono.
+type Rel<Name extends string, Column extends string, Target extends string> = {
+  foreignKeyName: Name;
+  columns: [Column];
+  isOneToOne: false;
+  referencedRelation: Target;
+  referencedColumns: ["id"];
+};
+
+type TableDef<
+  Row extends Record<string, unknown>,
+  Required extends keyof Row,
+  Relationships extends Rel<string, string, string>[] = [],
+> = {
+  Row: Row;
+  Insert: Pick<Row, Required> & Partial<Omit<Row, Required>>;
+  Update: Partial<Row>;
+  Relationships: Relationships;
+};
+
+export type EmailAccountRow = {
+  id: number;
+  email: string;
+  from_name: string | null;
+  provider: "gmail" | "smtp";
+  refresh_token_enc: string | null;
+  google_scopes: string | null;
+  smtp_host: string | null;
+  smtp_port: number | null;
+  smtp_secure: boolean | null;
+  smtp_user: string | null;
+  smtp_pass_enc: string | null;
+  imap_host: string | null;
+  imap_port: number | null;
+  imap_secure: boolean | null;
+  imap_user: string | null;
+  imap_pass_enc: string | null;
+  daily_limit: number;
+  min_interval_minutes: number;
+  ramp_up: boolean;
+  signature: string | null;
+  status: "active" | "paused" | "broken";
+  last_error: string | null;
+  last_sent_at: string | null;
+  next_available_at: string;
+  imap_uidvalidity: number | null;
+  imap_last_uid: number | null;
+  last_synced_at: string | null;
+  last_sync_error: string | null;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CampaignStatus = "draft" | "active" | "paused" | "completed";
+
+export type CampaignRow = {
+  id: number;
+  project_id: number;
+  name: string;
+  status: CampaignStatus;
+  timezone: string;
+  send_days: number[];
+  window_start: number;
+  window_end: number;
+  daily_limit: number;
+  new_leads_daily_limit: number | null;
+  stop_on_reply: boolean;
+  stop_on_auto_reply: boolean;
+  track_opens: boolean;
+  track_clicks: boolean;
+  unsubscribe_link: boolean;
+  created_by: number | null;
+  started_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StepVariant = { subject: string; body: string };
+
+export type CampaignStepRow = {
+  id: number;
+  campaign_id: number;
+  position: number;
+  delay_days: number;
+  same_thread: boolean;
+  variants: StepVariant[];
+  created_at: string;
+  updated_at: string;
+};
+
+export type LeadStatus =
+  | "active"
+  | "paused"
+  | "completed"
+  | "replied"
+  | "bounced"
+  | "unsubscribed"
+  | "error";
+
+export type CampaignLeadRow = {
+  id: number;
+  campaign_id: number;
+  contact_id: number;
+  email: string;
+  status: LeadStatus;
+  next_step: number;
+  next_send_at: string;
+  account_id: number | null;
+  last_sent_at: string | null;
+  replied_at: string | null;
+  attempts: number;
+  last_error: string | null;
+  custom_fields: Record<string, string>;
+  created_at: string;
+};
+
+export type InboxKind = "reply" | "auto_reply" | "bounce";
+
+export type InboxLabel =
+  | "interested"
+  | "not_interested"
+  | "meeting"
+  | "out_of_office"
+  | "wrong_person"
+  | "later";
+
+export type InboxMessageRow = {
+  id: number;
+  account_id: number | null;
+  user_id: number | null;
+  project_id: number | null;
+  campaign_id: number | null;
+  campaign_lead_id: number | null;
+  contact_id: number | null;
+  email_id: number | null;
+  provider_id: string;
+  gmail_thread_id: string | null;
+  message_id: string | null;
+  in_reply_to: string | null;
+  from_email: string;
+  from_name: string | null;
+  to_email: string | null;
+  subject: string | null;
+  snippet: string | null;
+  body_text: string | null;
+  body_html: string | null;
+  kind: InboxKind;
+  label: InboxLabel | null;
+  is_read: boolean;
+  received_at: string;
+  created_at: string;
+};
+
+export type BlocklistRow = {
+  id: number;
+  value: string;
+  reason: "manual" | "unsubscribe" | "bounce";
+  created_by: string | null;
+  created_at: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -480,6 +644,20 @@ export interface Database {
           gmail_thread_id: string | null;
           reply_to_email_id: number | null;
           error: string | null;
+          campaign_id: number | null;
+          campaign_lead_id: number | null;
+          campaign_step: number | null;
+          step_variant: number | null;
+          account_id: number | null;
+          message_id: string | null;
+          tracking_token: string | null;
+          opened_at: string | null;
+          open_count: number;
+          clicked_at: string | null;
+          click_count: number;
+          replied_at: string | null;
+          bounced_at: string | null;
+          reply_checked_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -501,6 +679,20 @@ export interface Database {
           gmail_thread_id?: string | null;
           reply_to_email_id?: number | null;
           error?: string | null;
+          campaign_id?: number | null;
+          campaign_lead_id?: number | null;
+          campaign_step?: number | null;
+          step_variant?: number | null;
+          account_id?: number | null;
+          message_id?: string | null;
+          tracking_token?: string | null;
+          opened_at?: string | null;
+          open_count?: number;
+          clicked_at?: string | null;
+          click_count?: number;
+          replied_at?: string | null;
+          bounced_at?: string | null;
+          reply_checked_at?: string | null;
           created_at?: string;
         };
         Update: {
@@ -522,6 +714,20 @@ export interface Database {
           gmail_thread_id?: string | null;
           reply_to_email_id?: number | null;
           error?: string | null;
+          campaign_id?: number | null;
+          campaign_lead_id?: number | null;
+          campaign_step?: number | null;
+          step_variant?: number | null;
+          account_id?: number | null;
+          message_id?: string | null;
+          tracking_token?: string | null;
+          opened_at?: string | null;
+          open_count?: number;
+          clicked_at?: string | null;
+          click_count?: number;
+          replied_at?: string | null;
+          bounced_at?: string | null;
+          reply_checked_at?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -546,8 +752,78 @@ export interface Database {
             referencedRelation: "users";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "emails_campaign_id_fkey";
+            columns: ["campaign_id"];
+            isOneToOne: false;
+            referencedRelation: "campaigns";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "emails_account_id_fkey";
+            columns: ["account_id"];
+            isOneToOne: false;
+            referencedRelation: "email_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "emails_campaign_lead_id_fkey";
+            columns: ["campaign_lead_id"];
+            isOneToOne: false;
+            referencedRelation: "campaign_leads";
+            referencedColumns: ["id"];
+          },
         ];
       };
+      email_accounts: TableDef<EmailAccountRow, "email" | "provider">;
+      campaigns: TableDef<
+        CampaignRow,
+        "project_id" | "name",
+        [Rel<"campaigns_project_id_fkey", "project_id", "projects">]
+      >;
+      campaign_steps: TableDef<
+        CampaignStepRow,
+        "campaign_id" | "position",
+        [Rel<"campaign_steps_campaign_id_fkey", "campaign_id", "campaigns">]
+      >;
+      campaign_accounts: {
+        Row: { campaign_id: number; account_id: number };
+        Insert: { campaign_id: number; account_id: number };
+        Update: { campaign_id?: number; account_id?: number };
+        Relationships: [
+          Rel<"campaign_accounts_campaign_id_fkey", "campaign_id", "campaigns">,
+          Rel<
+            "campaign_accounts_account_id_fkey",
+            "account_id",
+            "email_accounts"
+          >,
+        ];
+      };
+      campaign_leads: TableDef<
+        CampaignLeadRow,
+        "campaign_id" | "contact_id" | "email",
+        [
+          Rel<"campaign_leads_campaign_id_fkey", "campaign_id", "campaigns">,
+          Rel<"campaign_leads_contact_id_fkey", "contact_id", "contacts">,
+          Rel<"campaign_leads_account_id_fkey", "account_id", "email_accounts">,
+        ]
+      >;
+      inbox_messages: TableDef<
+        InboxMessageRow,
+        "provider_id" | "from_email",
+        [
+          Rel<"inbox_messages_account_id_fkey", "account_id", "email_accounts">,
+          Rel<"inbox_messages_campaign_id_fkey", "campaign_id", "campaigns">,
+          Rel<
+            "inbox_messages_campaign_lead_id_fkey",
+            "campaign_lead_id",
+            "campaign_leads"
+          >,
+          Rel<"inbox_messages_contact_id_fkey", "contact_id", "contacts">,
+          Rel<"inbox_messages_email_id_fkey", "email_id", "emails">,
+        ]
+      >;
+      email_blocklist: TableDef<BlocklistRow, "value">;
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

@@ -2,6 +2,7 @@
 
 import {
   InfoIcon,
+  MegaphoneIcon,
   PhoneOutgoingIcon,
   Trash2Icon,
   UserRoundMinus,
@@ -10,6 +11,7 @@ import {
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { unassignContacts } from "@/lib/actions/assignments";
+import { addContactIdsToCampaign } from "@/lib/actions/campaigns";
 import { deleteContacts } from "@/lib/actions/contacts";
 import {
   AlertDialog,
@@ -22,6 +24,15 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import Link from "next/link";
 import { Button } from "../ui/button";
 import { type ContactRow } from "./columns";
 
@@ -30,6 +41,7 @@ import { type ContactRow } from "./columns";
 export function ContactBulkActions({
   contacts,
   viewer,
+  campaigns,
   onAssign,
   onEditStatus,
   onLog,
@@ -37,6 +49,7 @@ export function ContactBulkActions({
 }: {
   contacts: ContactRow[];
   viewer: "admin" | "editor";
+  campaigns: { id: number; name: string }[];
   onAssign: (contacts: ContactRow[]) => void;
   onEditStatus: (contacts: ContactRow[]) => void;
   onLog: (contacts: ContactRow[]) => void;
@@ -48,6 +61,22 @@ export function ContactBulkActions({
   const handleUnassign = () => {
     startTransition(async () => {
       const result = await unassignContacts(contacts.map((c) => c.id));
+
+      if (result.ok) {
+        toast.success(result.message);
+        onDone();
+      } else {
+        toast.error(result.error);
+      }
+    });
+  };
+
+  const handleAddToCampaign = (campaignId: number) => {
+    startTransition(async () => {
+      const result = await addContactIdsToCampaign(
+        campaignId,
+        contacts.map((c) => c.id),
+      );
 
       if (result.ok) {
         toast.success(result.message);
@@ -112,6 +141,35 @@ export function ContactBulkActions({
         <PhoneOutgoingIcon data-icon="inline-start" />
         Evidentiraj kontaktiranje
       </Button>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline" disabled={isPending}>
+            <MegaphoneIcon data-icon="inline-start" />
+            Dodaj u kampanju
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-w-72">
+          {campaigns.length === 0 ? (
+            <DropdownMenuItem asChild>
+              <Link href="/kampanje">Napravi kampanju</Link>
+            </DropdownMenuItem>
+          ) : (
+            <>
+              <DropdownMenuLabel>Izaberi kampanju</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              {campaigns.map((campaign) => (
+                <DropdownMenuItem
+                  key={campaign.id}
+                  onSelect={() => handleAddToCampaign(campaign.id)}
+                >
+                  <span className="truncate">{campaign.name}</span>
+                </DropdownMenuItem>
+              ))}
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       {/* Brisanje kontakata ostaje adminu */}
       {isAdmin && (

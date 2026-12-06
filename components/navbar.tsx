@@ -5,7 +5,7 @@ import { APP_NAME, ROLE_LABELS } from "@/lib/constants";
 import { getCurrentUser, getSession } from "@/lib/dal";
 import { NAV_LINKS } from "@/lib/nav";
 import { getActiveProject, getProjects } from "@/lib/projects";
-import { LogOutIcon } from "lucide-react";
+import { ChevronDownIcon, LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import { FdLogo } from "./fd-logo";
 import { LinkPending } from "./link-pending";
@@ -25,6 +25,8 @@ export default async function Navbar() {
 
   const user = await getCurrentUser();
   const links = user ? NAV_LINKS[user.role] : [];
+  const mainLinks = links.filter((link) => !link.group);
+  const settingsLinks = links.filter((link) => link.group === "settings");
 
   // Nalog na čekanju ne vidi nikakve podatke, pa mu ni projekat ništa ne znači
   const [projects, activeProject] = user
@@ -48,7 +50,7 @@ export default async function Navbar() {
 
           {links.length > 0 && (
             <div className="hidden items-center gap-1 sm:flex">
-              {links.map((link) => (
+              {mainLinks.map((link) => (
                 <Button key={link.href} variant="ghost" size="sm" asChild>
                   <Link href={link.href}>
                     {link.label}
@@ -56,6 +58,35 @@ export default async function Navbar() {
                   </Link>
                 </Button>
               ))}
+
+              {settingsLinks.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm">
+                      Podešavanja
+                      <ChevronDownIcon data-icon="inline-end" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-64">
+                    {settingsLinks.map((link) => (
+                      <DropdownMenuItem key={link.href} asChild>
+                        <Link
+                          href={link.href}
+                          className="flex flex-col items-start gap-0.5"
+                        >
+                          <span className="flex items-center">
+                            {link.label}
+                            <LinkPending />
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {link.description}
+                          </span>
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
           )}
         </div>

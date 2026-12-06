@@ -1,7 +1,13 @@
 import { getCurrentUser } from "@/lib/dal";
 import { encryptSecret } from "@/lib/email/crypto";
-import { exchangeCode, OAUTH_STATE_COOKIE } from "@/lib/email/google";
+import {
+  exchangeCode,
+  GMAIL_READONLY_SCOPE,
+  OAUTH_ACCOUNT_STATE_COOKIE,
+  OAUTH_STATE_COOKIE,
+} from "@/lib/email/google";
 import { createClient } from "@/lib/supabase/server";
+import { escapeLike } from "@/lib/validate";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -16,6 +22,75 @@ function back(request: NextRequest, outcome: Outcome) {
   );
 }
 
+// Ishod povezivanja naloga za kampanje ide na /kampanje/nalozi?gmail=...
+type AccountOutcome =
+  "connected" | "denied" | "state" | "google" | "db" | "scope";
+
+function backToAccounts(request: NextRequest, outcome: AccountOutcome) {
+  return NextResponse.redirect(
+    new URL(`/kampanje/nalozi?gmail=${outcome}`, request.nextUrl),
+  );
+}
+
+// Gmail nalog za kampanje: bilo koji Google nalog, sa dozvolom za čitanje
+// (bez nje aplikacija ne bi videla odgovore)
+async function connectCampaignAccount(
+  request: NextRequest,
+  userId: number,
+  expectedState: string,
+) {
+  const params = request.nextUrl.searchParams;
+  const state = params.get("state");
+  const code = params.get("code");
+
+  if (params.get("error")) return backToAccounts(request, "denied");
+  if (!code || !state || state !== expectedState) {
+    return backToAccounts(request, "state");
+  }
+
+  const exchange = await exchangeCode(code);
+  if (!exchange.ok) {
+    console.error(`[accounts] Razmena koda nije uspela: ${exchange.error}`);
+    return backToAccounts(request, "google");
+  }
+
+  const supabase = createClient();
+  const now = new Date().toISOString();
+  const fields = {
+    provider: "gmail" as const,
+    refresh_token_enc: encryptSecret(exchange.refreshToken),
+    google_scopes: exchange.scope,
+    status: "active" as const,
+    last_error: null,
+    updated_at: now,
+  };
+
+  const { data: existing } = await supabase
+    .from("email_accounts")
+    .select("id")
+    .ilike("email", escapeLike(exchange.googleEmail))
+    .maybeSingle();
+
+  const { error } = existing
+    ? await supabase.from("email_accounts").update(fields).eq("id", existing.id)
+    : await supabase.from("email_accounts").insert({
+        ...fields,
+        email: exchange.googleEmail,
+        from_name: exchange.googleName,
+        created_by: userId,
+      });
+
+  if (error) {
+    console.error(`[accounts] Upis naloga nije uspeo: ${error.message}`);
+    return backToAccounts(request, "db");
+  }
+
+  return backToAccounts(
+    request,
+    exchange.scope.includes(GMAIL_READONLY_SCOPE) ? "connected" : "scope",
+  );
+}
+
 export async function GET(request: NextRequest) {
   const me = await getCurrentUser();
   if (
@@ -26,6 +101,16 @@ export async function GET(request: NextRequest) {
   }
 
   const cookieStore = await cookies();
+
+  const accountState = cookieStore.get(OAUTH_ACCOUNT_STATE_COOKIE)?.value;
+  if (accountState) {
+    cookieStore.delete(OAUTH_ACCOUNT_STATE_COOKIE);
+    if (me.role !== "admin") {
+      return NextResponse.redirect(new URL("/", request.nextUrl));
+    }
+    return connectCampaignAccount(request, me.id, accountState);
+  }
+
   const expectedState = cookieStore.get(OAUTH_STATE_COOKIE)?.value;
   cookieStore.delete(OAUTH_STATE_COOKIE);
 
