@@ -30,6 +30,7 @@ import {
   UNSUBSCRIBE_PLACEHOLDER,
   unresolvedPlaceholders,
 } from "./render";
+import { maxIntervalOf } from "./constants";
 import { isInSendWindow, startOfZonedDay } from "./time";
 import {
   newTrackingToken,
@@ -82,7 +83,7 @@ type LeadWithContact = CampaignLeadRow & {
 };
 
 const LEAD_SELECT =
-  "*, contacts(first_name, last_name, company, job_title, city, email)";
+  "*, contacts(first_name, last_name, company, job_title, city, email, gender, vocative)";
 
 function minutesFromNow(minutes: number, from = new Date()): string {
   return new Date(from.getTime() + minutes * 60_000).toISOString();
@@ -120,9 +121,10 @@ export async function processCampaigns(
     completed: 0,
   };
 
-  const running = (campaigns ?? []).filter(
-    (c) => !c.projects?.archived && isInSendWindow(c, now),
-  );
+  // Nasumičan redosled: kad krug ne stigne sve, ne čeka uvek ista kampanja
+  const running = (campaigns ?? [])
+    .filter((c) => !c.projects?.archived && isInSendWindow(c, now))
+    .sort(() => Math.random() - 0.5);
   if (running.length === 0) return result;
 
   const blocklist = await loadBlocklist(supabase);
@@ -224,8 +226,11 @@ async function reserveAccount(
   state: AccountState,
 ): Promise<boolean> {
   const now = new Date();
-  const jitter = 1 + Math.random() * 0.5;
-  const next = minutesFromNow(state.account.min_interval_minutes * jitter, now);
+  // Nasumičan razmak u podešenom opsegu ("od 3 do 8 minuta"), da slanje ne
+  // ide u pravilnim intervalima kao kod mašine
+  const min = state.account.min_interval_minutes;
+  const max = maxIntervalOf(state.account);
+  const next = minutesFromNow(min + Math.random() * (max - min), now);
 
   const { data } = await supabase
     .from("email_accounts")
@@ -327,18 +332,32 @@ async function processCampaign(
 
   if (remaining > 0 && pool.some(isUsable)) {
     // Follow up-ovi imaju prednost — inače bi velika lista novih leadova
-    // danima odlagala nastavke već započetih nizova
-    const { data: due } = await supabase
-      .from("campaign_leads")
-      .select(LEAD_SELECT)
-      .eq("campaign_id", campaign.id)
-      .eq("status", "active")
-      .lte("next_send_at", now.toISOString())
-      .order("next_step", { ascending: false })
-      .order("next_send_at", { ascending: true })
-      .limit(Math.min(remaining, LEADS_PER_CAMPAIGN));
+    // danima odlagala nastavke već započetih nizova. Čitaju se odvojeno od
+    // novih leadova: follow up-ovi čiji je nalog na dnevnom limitu ne smeju
+    // da zauzmu ceo red i zaustave nove leadove na slobodnim nalozima.
+    const batch = Math.min(remaining, LEADS_PER_CAMPAIGN);
+    const dueQuery = () =>
+      supabase
+        .from("campaign_leads")
+        .select(LEAD_SELECT)
+        .eq("campaign_id", campaign.id)
+        .eq("status", "active")
+        .lte("next_send_at", now.toISOString());
+    const [{ data: followUps }, { data: fresh }] = await Promise.all([
+      dueQuery()
+        .gt("next_step", 1)
+        .order("next_send_at", { ascending: true })
+        .limit(batch),
+      newRemaining > 0
+        ? dueQuery()
+            .eq("next_step", 1)
+            .order("next_send_at", { ascending: true })
+            .order("id", { ascending: true })
+            .limit(batch)
+        : Promise.resolve({ data: [] }),
+    ]);
 
-    const leads = (due ?? []) as LeadWithContact[];
+    const leads = [...(followUps ?? []), ...(fresh ?? [])] as LeadWithContact[];
     const closed = await closedContacts(
       supabase,
       campaign.project_id,
@@ -473,7 +492,7 @@ type PreviousEmail = {
 };
 
 function unsubscribeFooter(url: string): string {
-  return `<p style="margin-top:24px;font-size:12px;color:#888888">Ako ne želiš da primaš ove poruke, <a href="${url}" style="color:#888888">odjavi se ovde</a>.</p>`;
+  return `<p style="margin-top:24px;font-size:12px;color:#888888">Ako ne želite da primate ove poruke, <a href="${url}" style="color:#888888">odjavite se ovde</a>.</p>`;
 }
 
 type StepResult = "sent" | "failed" | "skipped";
@@ -553,7 +572,7 @@ async function sendStep(
 
   const token = newTrackingToken();
   const unsubscribe = unsubscribeUrl(token);
-  const unsubscribeLink = `<a href="${unsubscribe}">odjavi se</a>`;
+  const unsubscribeLink = `<a href="${unsubscribe}">odjavite se</a>`;
   const placeholderPattern = new RegExp(
     `\\{\\{\\s*${UNSUBSCRIBE_PLACEHOLDER}\\s*\\}\\}`,
     "gi",
@@ -573,9 +592,15 @@ async function sendStep(
 
   const storedBody = withUnsubscribe(body);
 
-  let sendBody = campaign.track_clicks ? rewriteLinks(body, token) : body;
+  // "Samo tekst": mejl izgleda kao otkucan u običnom klijentu — bez HTML-a,
+  // slika i praćenja (piksel i preusmereni linkovi traže HTML)
+  const textOnly = campaign.text_only;
+  let sendBody =
+    !textOnly && campaign.track_clicks ? rewriteLinks(body, token) : body;
   sendBody = withUnsubscribe(sendBody);
-  if (campaign.track_opens) sendBody = `${sendBody}${openPixelHtml(token)}`;
+  if (!textOnly && campaign.track_opens) {
+    sendBody = `${sendBody}${openPixelHtml(token)}`;
+  }
 
   const userId = campaign.created_by ?? account.created_by;
   if (!userId) {
@@ -638,8 +663,8 @@ async function sendStep(
     bcc: [],
     subject,
     bodyText: htmlToText(mimeHtml),
-    bodyHtml: mimeHtml,
-    inlineImages: images,
+    bodyHtml: textOnly ? null : mimeHtml,
+    inlineImages: textOnly ? [] : images,
     inReplyTo: threaded ? (last?.message_id ?? null) : null,
     references: threaded && references.length ? references.join(" ") : null,
     gmailThreadId:
@@ -748,7 +773,9 @@ async function advanceLead(
       ? daysFromNow(next.delay_days, sentAt)
       : sentAt.toISOString(),
     status: next ? "active" : "completed",
-    account_id: lead.account_id ?? accountId,
+    // Nalog koji je stvarno poslao — sledeći follow up ide sa njega, u istu
+    // nit (i kad je preuzeo lead od pokvarenog ili uklonjenog naloga)
+    account_id: accountId,
     last_sent_at: sentAt.toISOString(),
     attempts: 0,
     last_error: null,

@@ -11,12 +11,14 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MobileCard, MobileField } from "@/components/ui/mobile-list";
+import { SearchInput } from "@/components/ui/search-input";
 import { formatPhoneNumber } from "@/lib/format";
+import { matchesSearch } from "@/lib/search-text";
 import type { Row } from "@tanstack/react-table";
 import { format } from "date-fns";
 import { ChevronDownIcon, MailIcon, PhoneOutgoingIcon } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import {
   buildMyContactColumns,
   contactDisplayName,
@@ -36,6 +38,9 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
   const [logTargets, setLogTargets] = useState<LogContact[] | null>(null);
   const [composeTarget, setComposeTarget] = useState<LogContact | null>(null);
   const [showContacted, setShowContacted] = useState(false);
+  const [search, setSearch] = useState("");
+  // Lista se filtrira u pozadini — kucanje ostaje glatko i sa puno kontakata
+  const deferredSearch = useDeferredValue(search);
   // Promena vrednosti remountuje tabele i time briše izbor redova nakon
   // završenog bulk evidentiranja
   const [selectionToken, setSelectionToken] = useState(0);
@@ -61,11 +66,26 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
     const todo: MyContact[] = [];
 
     for (const contact of contacts) {
-      (isContacted(contact) ? done : todo).push(contact);
+      const matches = matchesSearch(
+        [
+          contact.first_name,
+          contact.last_name,
+          contact.company,
+          contact.job_title,
+          contact.city,
+          contact.email,
+          contact.phone,
+          contact.mobile_phone,
+        ],
+        deferredSearch,
+      );
+      if (matches) (isContacted(contact) ? done : todo).push(contact);
     }
 
     return [todo, done];
-  }, [contacts]);
+  }, [contacts, deferredSearch]);
+
+  const searching = deferredSearch.trim() !== "";
 
   const closeDialogs = () => {
     setLogTargets(null);
@@ -209,13 +229,26 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
 
   return (
     <>
+      {contacts.length > 0 && (
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          label="Pretraga mojih kontakata"
+          placeholder="Ime i prezime, firma, mejl, telefon…"
+          pending={search !== deferredSearch}
+          className="mb-4 max-w-sm"
+        />
+      )}
+
       {pending.length > 0 ? (
         renderTable(pending, "pending")
       ) : (
         <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
           {contacts.length === 0
             ? "Nemaš dodeljenih kontakata."
-            : "Svi dodeljeni kontakti su već kontaktirani."}
+            : searching
+              ? "Nijedan nekontaktiran kontakt ne odgovara pretrazi."
+              : "Svi dodeljeni kontakti su već kontaktirani."}
         </div>
       )}
 
@@ -225,7 +258,7 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
             variant="outline"
             className="w-full justify-between"
             onClick={() => setShowContacted((open) => !open)}
-            aria-expanded={showContacted}
+            aria-expanded={showContacted || searching}
           >
             <span>Već kontaktirani ({contacted.length})</span>
             <ChevronDownIcon
@@ -233,7 +266,7 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
             />
           </Button>
 
-          {showContacted && (
+          {(showContacted || searching) && (
             <div className="mt-3">{renderTable(contacted, "contacted")}</div>
           )}
         </section>

@@ -30,6 +30,11 @@ import {
   CONTACT_CATEGORY_LABELS,
   NO_CATEGORY_LABEL,
 } from "@/lib/constants";
+import {
+  fullSalutation,
+  vocativeOf,
+  type Gender,
+} from "@/lib/email/salutation";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -45,9 +50,12 @@ export type ContactEditable = {
   city: string | null;
   category: string | null;
   notes: string | null;
+  gender?: string | null;
+  vocative?: string | null;
 };
 
 const NO_CATEGORY = "none";
+const AUTO_GENDER = "auto";
 
 const FIELDS: {
   name: keyof ContactInput;
@@ -74,6 +82,24 @@ export function ContactFormDialog({
   onClose: () => void;
 }) {
   const [category, setCategory] = useState(contact?.category || NO_CATEGORY);
+  const [firstName, setFirstName] = useState(contact?.first_name ?? "");
+  const [gender, setGender] = useState(
+    contact?.gender === "m" || contact?.gender === "f"
+      ? contact.gender
+      : AUTO_GENDER,
+  );
+  const [vocative, setVocative] = useState(contact?.vocative ?? "");
+
+  // Kako će kontakt biti oslovljen u mejlu ({{oslovljavanje}})
+  const preview = fullSalutation({
+    first_name: firstName.trim() || null,
+    gender: gender === AUTO_GENDER ? null : gender,
+    vocative,
+  });
+  const autoVocative = vocativeOf(
+    firstName,
+    gender === AUTO_GENDER ? null : (gender as Gender),
+  );
   const [isPending, startTransition] = useTransition();
   const isEdit = contact !== null;
 
@@ -89,6 +115,8 @@ export function ContactFormDialog({
     ) as unknown as ContactInput;
     input.notes = String(formData.get("notes") ?? "");
     input.category = category === NO_CATEGORY ? "" : category;
+    input.gender = gender === AUTO_GENDER ? "" : gender;
+    input.vocative = vocative;
 
     startTransition(async () => {
       const result = isEdit
@@ -132,10 +160,56 @@ export function ContactFormDialog({
                   type={field.type ?? "text"}
                   required={field.required}
                   defaultValue={contact?.[field.name] ?? ""}
+                  autoComplete="off"
+                  onChange={
+                    field.name === "first_name"
+                      ? (e) => setFirstName(e.target.value)
+                      : undefined
+                  }
                 />
               </div>
             ))}
           </div>
+
+          <fieldset className="space-y-3 rounded-md border p-3">
+            <legend className="px-1 text-sm font-medium">
+              Oslovljavanje u mejlovima
+            </legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="contact-gender">Pol</Label>
+                <Select value={gender} onValueChange={setGender}>
+                  <SelectTrigger id="contact-gender" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={AUTO_GENDER}>
+                      Automatski po imenu
+                    </SelectItem>
+                    <SelectItem value="m">Muški</SelectItem>
+                    <SelectItem value="f">Ženski</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="contact-vocative">Ime u vokativu</Label>
+                <Input
+                  id="contact-vocative"
+                  value={vocative}
+                  onChange={(e) => setVocative(e.target.value)}
+                  placeholder={autoVocative || "npr. Predraže"}
+                  maxLength={100}
+                  autoComplete="off"
+                />
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              U mejlu: <strong className="text-foreground">{preview},</strong>{" "}
+              <span className="text-xs">
+                (prazno polje = automatski; upiši samo ako je pogrešno)
+              </span>
+            </p>
+          </fieldset>
 
           <div className="space-y-2">
             <Label htmlFor="contact-category">Kategorija partnera</Label>

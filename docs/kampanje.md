@@ -18,7 +18,9 @@ Redosled je bitan.
 
 1. **Baza** — u Supabase SQL editoru pokreni `db/campaigns.sql`, **pre
    deploy-a nove verzije**. Stranica `/mejlovi` već filtrira po novim
-   kolonama, pa bez ove skripte puca. Skripta je idempotentna.
+   kolonama, pa bez ove skripte puca. Skripta je idempotentna: posle svake
+   nove verzije aplikacije bezbedno je pokrenuti je ponovo (dodaje samo ono
+   što fali — npr. pol i vokativ na kontaktima, razmak „od–do”).
 2. **Deploy** aplikacije (Vercel).
 3. **Cron** — u `db/campaigns-cron.sql` zameni `YOUR_APP_URL` i
    `YOUR_CRON_SECRET` (ista vrednost kao env var `CRON_SECRET`), pa je pokreni
@@ -63,8 +65,17 @@ tačnu grešku ako nešto ne valja. Lozinke se čuvaju šifrovano
 naloga — follow up-ovi bi išli i onima koji su već odgovorili. Takav nalog
 ima oznaku „Ne čita odgovore”.
 
-**Limiti** — preporuka za hladne mejlove je 30–50 mejlova dnevno po nalogu i
-razmak od nekoliko minuta. Kapacitet se povećava brojem naloga, ne limitom.
+**Limiti** — preporuka za hladne mejlove je 30–50 mejlova dnevno po nalogu.
+Kapacitet se povećava brojem naloga, ne limitom.
+
+**Razmak između mejlova (od–do)** — npr. „od 3 do 8 minuta”: posle svakog
+mejla nalog čeka nasumično vreme u tom opsegu, pa slanje ne ide u pravilnim
+razmacima kao kod mašine. Forma odmah pokazuje koliko je to najviše mejlova
+na sat.
+
+**Kopija u „Poslato”** — SMTP nalozi sa IMAP-om posle svakog mejla stavljaju
+kopiju u folder za poslato, pa je nit potpuna i u tvom webmail-u / Outlook-u.
+Gmail i Microsoft 365 to rade sami.
 **Postepeno zagrevanje** kreće od 5 mejlova prvog dana i dodaje 3 svakog
 sledećeg dok ne stigne do limita.
 
@@ -88,13 +99,22 @@ nikad ne šalje. Ovde automatski završavaju odjavljeni i neisporučive adrese.
   naslovom.
 - **A/B varijante** — do 5 varijanti po koraku; leadovi se ravnomerno dele, a
   Pregled pokazuje rezultate po varijanti.
-- **Personalizacija**: `{{ime}}`, `{{prezime}}`, `{{firma}}`, `{{pozicija}}`,
-  `{{grad}}`, `{{moje_ime}}`… kao u kompozeru, plus sve dodatne kolone iz CSV
-  importa (npr. `{{web_sajt}}`).
-  - Rezervna vrednost kad polje je prazno: `{{ime | Poštovani}}`.
+- **Personalizacija** — otkucaj `{{` u naslovu ili tekstu i izaberi polje iz
+  liste (ili dugme „Ubaci polje”): `{{ime}}`, `{{prezime}}`, `{{firma}}`,
+  `{{pozicija}}`, `{{grad}}`, `{{moje_ime}}`… kao u kompozeru, plus sve
+  dodatne kolone iz CSV importa (npr. `{{web_sajt}}`).
+  - **Oslovljavanje po padežu**: `{{oslovljavanje}}` → „Poštovani Predraže”,
+    „Poštovana Ljubice”. Delovi posebno: `{{poštovani}}` (Poštovani/Poštovana),
+    `{{dragi}}` (Dragi/Draga), `{{ime_vokativ}}` (Predraže, Ljubice, Milošu,
+    Petre, Majo; Nikola, Luka, Marko ostaju isti).
+  - Pol se pogađa po imenu (ime na -a je žensko, osim izuzetaka kao Nikola,
+    Luka, Nemanja, Ilija…). Ako je pogrešno — za strana imena ili Sašu koja je
+    žensko — ispravlja se jednim klikom u koloni „Oslovljavanje” na listi
+    leadova ili u formi kontakta (polja „Pol” i „Ime u vokativu”). Ispravka
+    važi za taj kontakt svuda. U CSV-u mogu da postoje kolone `pol` (m/ž) i
+    `vokativ`.
+  - Rezervna vrednost kad polje je prazno: `{{ime_vokativ | kolega}}`.
   - Spintax, da svaki mejl ne bude identičan: `{Zdravo|Pozdrav|Dobar dan}`.
-  - `{{odjava}}` postavlja link za odjavu na mesto koje izabereš; bez njega
-    se link dodaje na dno mejla.
 - **Pregled** prikazuje mejl popunjen podacima pravog leada, a **Probni mejl**
   ga šalje na tvoju adresu sa izabranog naloga.
 
@@ -126,8 +146,13 @@ pojavljuje samo jednom.
 - **Limiti** — dnevni maksimum kampanje i, opciono, novih leadova dnevno.
   Follow up-ovi imaju prednost nad novim leadovima. Pored toga važi limit
   svakog naloga.
-- **Zaustavi na odgovor** (preporučeno), **zaustavi i na automatski odgovor**,
-  **link za odjavu**, **praćenje otvaranja** i **klikova**.
+- **Zaustavi na odgovor** (preporučeno) i **zaustavi i na automatski
+  odgovor**.
+- **Šalji kao čist tekst** — mejl izgleda kao otkucan u Gmail-u: bez
+  formatiranja, slika i praćenja. Najbolja isporučivost za lične mejlove.
+- **Link za odjavu** — podrazumevano **isključen**. Treba samo za masovne
+  mejlove i newslettere (vidi odeljak 6).
+- **Praćenje otvaranja** i **klikova** — podrazumevano isključeno.
 
 ## 4. Kako slanje radi
 
@@ -137,9 +162,8 @@ slanje otvoren:
 1. Uzima leadove kojima je došao red (prvo follow up-ovi, pa novi).
 2. Preskače lead čiji kontakt u CRM-u ima zatvoren status (Dobijen odgovor,
    Na čekanju, Prihvaćeno, Odbijeno) i adrese sa liste blokiranih.
-3. Bira nalog koji sme da šalje (dnevni limit, zagrevanje i razmak između
-   mejlova, produžen nasumično do 50% da slanje ne bi izgledalo mašinski) i
-   šalje.
+3. Bira nalog koji sme da šalje (dnevni limit, zagrevanje i nasumičan
+   razmak „od–do” od prethodnog mejla) i šalje.
 4. Po slanju zakazuje sledeći korak za X dana. Posle poslednjeg koraka lead je
    „Niz završen”.
 
@@ -183,17 +207,26 @@ lični Gmail već ima) i javlja odgovore u Inbox i u CRM.
 - filteri: nepročitano, odgovori, automatski, neisporučeno, po oznaci i po
   kampanji;
 - cela prepiska sa osobom na jednom mestu;
-- **odgovor iz aplikacije** — ide sa istog naloga, u istu nit;
+- **odgovor iz aplikacije** — ide sa istog naloga, u istu nit (i preko SMTP-a:
+  zaglavlja `In-Reply-To`/`References` i naslov „Re: …”);
+- **prečice**: `j`/`k` sledeća/prethodna poruka, `r` odgovori, `u` označi kao
+  nepročitano, `Esc` nazad na listu;
 - **oznake**: Zainteresovan, Sastanak zakazan, Javiti se kasnije, Nije
   zainteresovan, Pogrešna osoba, Van kancelarije. „Zainteresovan” postavlja
   oznaku interesa na kontakt, a „Nije zainteresovan” status „Odbijeno”.
 
 ## 6. Odjava i isporučivost
 
-- Svaki mejl kampanje ima zaglavlje `List-Unsubscribe` sa odjavom jednim
-  klikom (zahtev Gmail-a i Yahoo-a za masovne pošiljaoce) i, ako je
-  uključeno, link u tekstu. Odjava radi bez prijave i odmah stavlja adresu na
-  listu blokiranih u svim kampanjama.
+- **Odjava je podrazumevano isključena.** Pojedinačan poslovni mejl („mejl
+  sa tekstom, samo automatizovan”) je tehnički ne zahteva: Gmail i Yahoo traže
+  link za odjavu od pošiljalaca koji im šalju 5.000+ mejlova dnevno. Za
+  nepoznate primaoce je ipak dobra praksa (i očekivanje propisa o zaštiti
+  podataka) da postoji način da kažu „ne” — dovoljna je rečenica u tekstu,
+  npr. „Ako vam ovo nije zanimljivo, samo mi odgovorite i neću vam se više
+  javljati”. Odgovor zaustavlja niz automatski. Kad se odjava uključi u podešavanjima
+  kampanje, mejl dobija zaglavlje `List-Unsubscribe` (odjava jednim klikom) i
+  rečenicu na dnu; odjavljena adresa ide na listu blokiranih u svim
+  kampanjama. `{{odjava}}` u tekstu ubacuje link na željeno mesto.
 - Praćenje otvaranja je podrazumevano isključeno. Nevidljiva slika i
   preusmereni linkovi mogu da pošalju mejl u spam, a Apple Mail i Gmail
   otvaraju slike sami, pa su brojke otvaranja približne. Odgovori su pouzdana
@@ -212,7 +245,19 @@ lični Gmail već ima) i javlja odgovore u Inbox i u CRM.
 - **AI razvrstavanje odgovora** — oznake se postavljaju ručno (automatski se
   prepoznaju samo bounce i „van kancelarije”).
 
-## 8. Provera i problemi
+## 8. Pretraga i prečice u celoj aplikaciji
+
+- **Brza pretraga**: `Ctrl+K` (na Mac-u `⌘K`) bilo gde — kontakti po imenu i
+  prezimenu, firmi, mejlu ili telefonu, kampanje i stranice. Strelice biraju,
+  Enter otvara.
+- **Pretraga kontakata** traži svaku reč u bilo kom polju i bez obzira na
+  kvačice i redosled: „marko petrovic”, „petrović marko”, „djordje”,
+  „marko@acme.rs”, „0641112222” (nalazi i „+381 64 111 2222”). Taster `/`
+  prebacuje u polje za pretragu, `Esc` ga briše. Napredna sintaksa
+  (`?ime=marko,grad=beograd`) radi kao i ranije.
+- **Moji kontakti** imaju istu pretragu.
+
+## 9. Provera i problemi
 
 ```sql
 -- da li cron radi

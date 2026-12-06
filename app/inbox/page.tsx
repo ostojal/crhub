@@ -5,6 +5,7 @@ import {
   type ThreadItem,
 } from "@/components/inbox/inbox-detail";
 import { InboxFilters } from "@/components/inbox/inbox-filters";
+import { InboxShortcuts } from "@/components/inbox/inbox-shortcuts";
 import { LinkPending } from "@/components/link-pending";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -113,10 +114,12 @@ export default async function InboxPage({
     .eq("is_read", false);
   if (!isManager) unreadQuery = unreadQuery.eq("user_id", me.id);
 
+  // Lista, brojač, kampanje i otvorena poruka se učitavaju paralelno
   const [
     { data: messages, count, error },
     { count: unread },
     { data: campaigns },
+    detail,
   ] = await Promise.all([
     list,
     unreadQuery,
@@ -127,6 +130,7 @@ export default async function InboxPage({
           .eq("project_id", project.id)
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [] as { id: number; name: string }[] }),
+    selectedId ? loadDetail(selectedId, me, project.id) : null,
   ]);
 
   const campaignNames = new Map((campaigns ?? []).map((c) => [c.id, c.name]));
@@ -151,9 +155,13 @@ export default async function InboxPage({
     return qs ? `/inbox?${qs}` : "/inbox";
   };
 
-  const detail = selectedId
-    ? await loadDetail(selectedId, me, project.id, campaignNames)
-    : null;
+  // Susedne poruke u listi, za prečice j/k
+  const listIds = (messages ?? []).map((m) => m.id);
+  const position = selectedId ? listIds.indexOf(selectedId) : -1;
+  const neighborHref = (offset: number) => {
+    const id = listIds[position + offset];
+    return id ? href({ m: id }) : null;
+  };
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 py-8">
@@ -342,12 +350,19 @@ export default async function InboxPage({
                 canReply={detail.canReply}
                 replyNote={detail.replyNote}
                 backHref={href({ m: null })}
+                nextHref={position >= 0 ? neighborHref(1) : null}
+                prevHref={position >= 0 ? neighborHref(-1) : null}
               />
             ) : (
-              <div className="flex h-full min-h-48 items-center justify-center rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-                {selectedId
-                  ? "Poruka ne postoji ili nemaš pristup."
-                  : "Izaberi poruku sa leve strane."}
+              <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
+                <p>
+                  {selectedId
+                    ? "Poruka ne postoji ili nemaš pristup."
+                    : "Izaberi poruku sa leve strane."}
+                </p>
+                <InboxShortcuts
+                  firstHref={listIds[0] ? href({ m: listIds[0] }) : null}
+                />
               </div>
             )}
           </section>
@@ -361,7 +376,6 @@ async function loadDetail(
   id: number,
   me: { id: number; role: string },
   projectId: number,
-  campaignNames: Map<number, string>,
 ): Promise<{
   message: InboxDetailMessage;
   thread: ThreadItem[];
@@ -371,7 +385,7 @@ async function loadDetail(
   const supabase = createClient();
   const { data: message } = await supabase
     .from("inbox_messages")
-    .select("*")
+    .select("*, campaigns(name)")
     .eq("id", id)
     .maybeSingle();
 
@@ -497,9 +511,7 @@ async function loadDetail(
         : null,
       company: contact?.company ?? null,
       campaignId: message.campaign_id,
-      campaignName: message.campaign_id
-        ? (campaignNames.get(message.campaign_id) ?? null)
-        : null,
+      campaignName: message.campaigns?.name ?? null,
       gmailUrl:
         gmailAddress && message.gmail_thread_id
           ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(gmailAddress)}#all/${message.gmail_thread_id}`

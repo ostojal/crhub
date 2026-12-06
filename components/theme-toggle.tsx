@@ -21,7 +21,7 @@ export function ThemeToggle() {
       <Sun className="hidden dark:block" />
       <span className="hidden dark:block">Svetla tema</span>
 
-      <span className="sr-only">Toggle theme</span>
+      <span className="sr-only">Promeni temu</span>
     </Button>
   );
 }

@@ -14,6 +14,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  PlaceholderInput,
+  placeholderOptions,
+} from "@/components/ui/placeholder-autocomplete";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import {
   Select,
@@ -47,7 +51,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 type VariantState = { uid: number; subject: string; body: string };
@@ -209,9 +213,10 @@ export function SequenceEditor({
     });
   };
 
-  const placeholderHint = [...BUILTIN_PLACEHOLDERS, ...customKeys]
-    .map((key) => `{{${key}}}`)
-    .join(" ");
+  const fieldOptions = useMemo(
+    () => placeholderOptions(BUILTIN_PLACEHOLDERS, customKeys),
+    [customKeys],
+  );
 
   const totalDays = steps
     .slice(1)
@@ -225,13 +230,15 @@ export function SequenceEditor({
             <span className="font-medium text-foreground">
               Personalizacija:
             </span>{" "}
-            <span className="break-words">{placeholderHint}</span>
+            otkucaj <kbd className="rounded border px-1 font-mono">{"{{"}</kbd>{" "}
+            u naslovu ili tekstu i izaberi polje, ili klikni „Ubaci polje”. Za
+            obraćanje po padežu: <code>{"{{oslovljavanje}}"}</code> → „Poštovani
+            Predraže” / „Poštovana Ljubice”.
           </p>
           <p>
             Rezervna vrednost kad je polje prazno:{" "}
-            <code>{"{{ime | Poštovani}}"}</code> · Spintax (nasumična
-            varijacija): <code>{"{Zdravo|Pozdrav|Dobar dan}"}</code> · Link za
-            odjavu na željenom mestu: <code>{"{{odjava}}"}</code>
+            <code>{"{{ime_vokativ | kolega}}"}</code> · Spintax (nasumična
+            varijacija): <code>{"{Zdravo|Pozdrav|Dobar dan}"}</code>
           </p>
           <p>
             Follow up se šalje samo leadovima koji nisu odgovorili. Potpis
@@ -367,14 +374,13 @@ export function SequenceEditor({
                 {(isFirst || !step.sameThread) && (
                   <div className="space-y-2">
                     <Label htmlFor={`subject-${variant.uid}`}>Naslov</Label>
-                    <Input
+                    <PlaceholderInput
                       id={`subject-${variant.uid}`}
                       value={variant.subject}
-                      onChange={(e) =>
-                        updateVariant(step.uid, variant.uid, {
-                          subject: e.target.value,
-                        })
+                      onChange={(subject) =>
+                        updateVariant(step.uid, variant.uid, { subject })
                       }
+                      options={fieldOptions}
                       placeholder="{Saradnja|Predlog saradnje} sa {{firma}}"
                     />
                   </div>
@@ -389,10 +395,11 @@ export function SequenceEditor({
                       updateVariant(step.uid, variant.uid, { body: html })
                     }
                     ariaLabel={`Tekst koraka ${index + 1}`}
+                    placeholders={fieldOptions}
                     placeholder={
                       isFirst
-                        ? "{Zdravo|Poštovani} {{ime}}, …"
-                        : "{{ime}}, samo da proverim da li ste videli moju prethodnu poruku…"
+                        ? "{{oslovljavanje}}, …"
+                        : "{{oslovljavanje}}, samo da proverim da li ste videli moju prethodnu poruku…"
                     }
                     minHeight="12rem"
                   />

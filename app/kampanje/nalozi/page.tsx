@@ -5,6 +5,7 @@ import {
 import { BlocklistSection } from "@/components/campaigns/blocklist-section";
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav";
 import { canReadInbox, effectiveDailyLimit } from "@/lib/campaigns/accounts";
+import { maxIntervalOf } from "@/lib/campaigns/constants";
 import { startOfZonedDay } from "@/lib/campaigns/time";
 import { requireRole } from "@/lib/dal";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -72,6 +73,7 @@ export default async function AccountsPage() {
     dailyLimit: account.daily_limit,
     effectiveLimit: effectiveDailyLimit(account),
     minIntervalMinutes: account.min_interval_minutes,
+    maxIntervalMinutes: maxIntervalOf(account),
     rampUp: account.ramp_up,
     signature: account.signature,
     sentToday: counts.get(account.id) ?? 0,

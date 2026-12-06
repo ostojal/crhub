@@ -21,6 +21,7 @@ import {
   parseWindowTime,
   WEEKDAY_LABELS,
 } from "@/lib/campaigns/constants";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
@@ -40,6 +41,7 @@ type CampaignSettings = {
   trackOpens: boolean;
   trackClicks: boolean;
   unsubscribeLink: boolean;
+  textOnly: boolean;
 };
 
 type AccountOption = {
@@ -55,18 +57,26 @@ function Toggle({
   checked,
   onChange,
   title,
+  disabled = false,
   children,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
   title: string;
+  disabled?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <label className="flex items-start gap-3 text-sm">
+    <label
+      className={cn(
+        "flex items-start gap-3 text-sm",
+        disabled && "cursor-not-allowed opacity-60",
+      )}
+    >
       <Checkbox
         className="mt-0.5"
         checked={checked}
+        disabled={disabled}
         onCheckedChange={(v) => onChange(v === true)}
       />
       <span>
@@ -107,6 +117,7 @@ export function CampaignSettingsForm({
   const [unsubscribeLink, setUnsubscribeLink] = useState(
     campaign.unsubscribeLink,
   );
+  const [textOnly, setTextOnly] = useState(campaign.textOnly);
   const [selected, setSelected] = useState<Set<number>>(
     new Set(selectedAccountIds),
   );
@@ -158,6 +169,7 @@ export function CampaignSettingsForm({
         trackOpens,
         trackClicks,
         unsubscribeLink,
+        textOnly,
         accountIds: [...selected],
       });
       if (result.ok) {
@@ -359,25 +371,38 @@ export function CampaignSettingsForm({
             osoba vrati.
           </Toggle>
           <Toggle
+            checked={textOnly}
+            onChange={setTextOnly}
+            title="Šalji kao čist tekst"
+          >
+            Mejl izgleda kao otkucan u Gmail-u ili Outlook-u: bez formatiranja,
+            slika i praćenja. Najbolja isporučivost za lične, pojedinačne
+            mejlove.
+          </Toggle>
+          <Toggle
             checked={unsubscribeLink}
             onChange={setUnsubscribeLink}
             title="Link za odjavu"
           >
-            Dodaje se na dno mejla i u zaglavlje (Gmail/Yahoo to traže za
-            masovno slanje). Odjavljeni idu na listu blokiranih.
+            Treba samo za masovne mejlove i newslettere (Gmail i Yahoo ga traže
+            od onih koji šalju hiljade mejlova dnevno). Za običan poslovni mejl
+            ostavi isključeno. Kad je uključen, odjavljeni idu na listu
+            blokiranih.
           </Toggle>
           <Toggle
-            checked={trackOpens}
+            checked={trackOpens && !textOnly}
             onChange={setTrackOpens}
             title="Prati otvaranja"
+            disabled={textOnly}
           >
             Nevidljiva slika u mejlu. Može da pogorša isporučivost hladnih
             mejlova, a Apple Mail broji otvaranja i kad ih nije bilo.
           </Toggle>
           <Toggle
-            checked={trackClicks}
+            checked={trackClicks && !textOnly}
             onChange={setTrackClicks}
             title="Prati klikove na linkove"
+            disabled={textOnly}
           >
             Linkovi idu preko aplikacije. Takođe može da utiče na isporučivost.
           </Toggle>

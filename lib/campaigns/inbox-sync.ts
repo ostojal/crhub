@@ -485,11 +485,12 @@ export async function syncInboxes(deadline: number): Promise<SyncResult> {
     .neq("status", "broken")
     .or(`last_synced_at.is.null,last_synced_at.lt.${cutoff}`)
     .order("last_synced_at", { ascending: true, nullsFirst: true })
-    .limit(50);
+    .limit(500);
 
-  for (const account of accounts ?? []) {
+  // Nalozi bez čitanja (SMTP bez IMAP-a) nemaju last_synced_at i uvek su
+  // na vrhu liste — izbacuju se pre obrade, da ne bi zauzeli mesto ostalima
+  for (const account of (accounts ?? []).filter(canReadInbox)) {
     if (Date.now() > deadline) break;
-    if (!canReadInbox(account)) continue;
 
     result.accounts += 1;
     await syncAccount(supabase, account, result);

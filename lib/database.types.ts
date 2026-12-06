@@ -69,6 +69,7 @@ export type EmailAccountRow = {
   imap_pass_enc: string | null;
   daily_limit: number;
   min_interval_minutes: number;
+  max_interval_minutes: number | null;
   ramp_up: boolean;
   signature: string | null;
   status: "active" | "paused" | "broken";
@@ -102,6 +103,7 @@ export type CampaignRow = {
   track_opens: boolean;
   track_clicks: boolean;
   unsubscribe_link: boolean;
+  text_only: boolean;
   created_by: number | null;
   started_at: string | null;
   created_at: string;
@@ -290,6 +292,8 @@ export interface Database {
           city: string | null;
           category: string | null;
           notes: string | null;
+          gender: string | null;
+          vocative: string | null;
           created_at: string;
         };
         Insert: {
@@ -304,6 +308,8 @@ export interface Database {
           city?: string | null;
           category?: string | null;
           notes?: string | null;
+          gender?: string | null;
+          vocative?: string | null;
           created_at?: string;
         };
         Update: {
@@ -318,6 +324,8 @@ export interface Database {
           city?: string | null;
           category?: string | null;
           notes?: string | null;
+          gender?: string | null;
+          vocative?: string | null;
           created_at?: string;
         };
         Relationships: [];

@@ -57,6 +57,7 @@ function rate(part: number, whole: number): string {
 const VARIANT_LETTERS = "ABCDE";
 
 export function CampaignOverview({
+  timeZone,
   trackOpens,
   trackClicks,
   totalLeads,
@@ -68,6 +69,8 @@ export function CampaignOverview({
   accountNames,
   replies,
 }: {
+  // Vremenska zona kampanje — "danas" se računa u njoj, ne u UTC-u servera
+  timeZone: string;
   trackOpens: boolean;
   trackClicks: boolean;
   totalLeads: number;
@@ -88,9 +91,10 @@ export function CampaignOverview({
   }[];
 }) {
   const all = totals(emails);
-  const today = new Date().toDateString();
+  const dayOf = (date: Date) => date.toLocaleDateString("en-CA", { timeZone });
+  const today = dayOf(new Date());
   const sentToday = emails.filter(
-    (e) => e.sentAt && new Date(e.sentAt).toDateString() === today,
+    (e) => e.sentAt && dayOf(new Date(e.sentAt)) === today,
   ).length;
 
   const tiles = [

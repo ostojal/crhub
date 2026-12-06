@@ -137,6 +137,7 @@ export default async function CampaignPage({
           campaignId={campaign.id}
           trackOpens={campaign.track_opens}
           trackClicks={campaign.track_clicks}
+          timeZone={campaign.timezone}
         />
       )}
       {tab === "sekvenca" && <SequenceTab campaignId={campaign.id} />}
@@ -157,10 +158,12 @@ async function OverviewTab({
   campaignId,
   trackOpens,
   trackClicks,
+  timeZone,
 }: {
   campaignId: number;
   trackOpens: boolean;
   trackClicks: boolean;
+  timeZone: string;
 }) {
   const supabase = createClient();
 
@@ -226,6 +229,7 @@ async function OverviewTab({
 
   return (
     <CampaignOverview
+      timeZone={timeZone}
       trackOpens={trackOpens}
       trackClicks={trackClicks}
       totalLeads={totalLeads}
@@ -269,7 +273,7 @@ async function SequenceTab({ campaignId }: { campaignId: number }) {
     supabase
       .from("campaign_leads")
       .select(
-        "id, email, custom_fields, contacts(first_name, last_name, company, job_title, city)",
+        "id, email, custom_fields, contacts(first_name, last_name, company, job_title, city, gender, vocative)",
       )
       .eq("campaign_id", campaignId)
       .order("id")
@@ -359,7 +363,7 @@ async function LeadsTab({
   let query = supabase
     .from("campaign_leads")
     .select(
-      "id, email, status, next_step, next_send_at, last_sent_at, replied_at, last_error, contact_id, contacts(first_name, last_name, company), email_accounts(email)",
+      "id, email, status, next_step, next_send_at, last_sent_at, replied_at, last_error, contact_id, contacts(first_name, last_name, company, gender, vocative), email_accounts(email)",
       { count: "exact" },
     )
     .eq("campaign_id", campaignId)
@@ -415,6 +419,9 @@ async function LeadsTab({
             .join(" ") || null,
         company: lead.contacts?.company ?? null,
         account: lead.email_accounts?.email ?? null,
+        firstName: lead.contacts?.first_name ?? null,
+        gender: lead.contacts?.gender ?? null,
+        vocative: lead.contacts?.vocative ?? null,
       }))}
       total={count ?? 0}
       counts={counts}
@@ -463,6 +470,7 @@ async function SettingsTab({ campaignId }: { campaignId: number }) {
         trackOpens: campaign.track_opens,
         trackClicks: campaign.track_clicks,
         unsubscribeLink: campaign.unsubscribe_link,
+        textOnly: campaign.text_only,
       }}
       accounts={(accounts ?? []).map((a) => ({
         id: a.id,

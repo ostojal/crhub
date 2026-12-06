@@ -104,6 +104,19 @@ export const RAMP_STEP = 3;
 
 export const DEFAULT_ACCOUNT_DAILY_LIMIT = 30;
 export const DEFAULT_INTERVAL_MINUTES = 5;
+export const DEFAULT_MAX_INTERVAL_MINUTES = 10;
+
+// Gornja granica razmaka kad nalog nema podešenu (stariji zapisi)
+export function maxIntervalOf(account: {
+  min_interval_minutes: number;
+  max_interval_minutes: number | null;
+}): number {
+  return Math.max(
+    account.min_interval_minutes,
+    account.max_interval_minutes ??
+      Math.ceil(account.min_interval_minutes * 1.5),
+  );
+}
 
 // Gotova podešavanja za česte provajdere. Gmail/Google Workspace i Outlook
 // traže "app password" (lozinku za aplikaciju) kad je uključena dvostepena

@@ -61,6 +61,12 @@ import {
   type LeadFieldKey,
 } from "@/lib/campaigns/csv";
 import { normalizeFieldKey } from "@/lib/campaigns/render";
+import { setContactSalutation } from "@/lib/actions/contacts";
+import {
+  fullSalutation,
+  vocativeOf,
+  type Gender,
+} from "@/lib/email/salutation";
 import type { LeadStatus } from "@/lib/database.types";
 import { cn } from "@/lib/utils";
 import { format, formatDistanceToNow } from "date-fns";
@@ -68,6 +74,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   FileUpIcon,
+  PencilIcon,
   SearchIcon,
   UserPlusIcon,
 } from "lucide-react";
@@ -95,6 +102,9 @@ export type LeadItem = {
   name: string | null;
   company: string | null;
   account: string | null;
+  firstName: string | null;
+  gender: string | null;
+  vocative: string | null;
 };
 
 type Option = { value: string; label: string };
@@ -146,6 +156,7 @@ export function LeadsSection({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [dialog, setDialog] = useState<"contacts" | "csv" | null>(null);
+  const [salutationFor, setSalutationFor] = useState<LeadItem | null>(null);
   const [query, setQuery] = useState(search);
   const [isPending, startTransition] = useTransition();
 
@@ -313,10 +324,10 @@ export function LeadsSection({
                   </TableHead>
                   <TableHead>Lead</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Oslovljavanje</TableHead>
                   <TableHead className="text-right">Poslato</TableHead>
                   <TableHead>Sledeće slanje</TableHead>
                   <TableHead>Nalog</TableHead>
-                  <TableHead>Poslednji mejl</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -358,19 +369,25 @@ export function LeadsSection({
                         </span>
                       )}
                     </TableCell>
+                    <TableCell>
+                      <SalutationButton
+                        lead={lead}
+                        onEdit={() => setSalutationFor(lead)}
+                      />
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {stepLabel(lead)}
+                      {lead.lastSentAt && (
+                        <span className="block text-xs text-muted-foreground">
+                          {format(new Date(lead.lastSentAt), "dd.MM. HH:mm")}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       {nextSendLabel(lead)}
                     </TableCell>
                     <TableCell className="max-w-48 truncate text-sm text-muted-foreground">
                       {lead.account ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground tabular-nums">
-                      {lead.lastSentAt
-                        ? format(new Date(lead.lastSentAt), "dd.MM.yyyy. HH:mm")
-                        : "—"}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -403,6 +420,12 @@ export function LeadsSection({
                   </div>
                   <LeadStatusBadge status={lead.status} />
                 </div>
+                <MobileField label="Oslovljavanje">
+                  <SalutationButton
+                    lead={lead}
+                    onEdit={() => setSalutationFor(lead)}
+                  />
+                </MobileField>
                 <MobileField label="Poslato">{stepLabel(lead)}</MobileField>
                 <MobileField label="Sledeće slanje">
                   {nextSendLabel(lead)}
@@ -488,6 +511,12 @@ export function LeadsSection({
           categories={categories}
           contactStatuses={contactStatuses}
           onClose={() => setDialog(null)}
+        />
+      )}
+      {salutationFor && (
+        <SalutationDialog
+          lead={salutationFor}
+          onClose={() => setSalutationFor(null)}
         />
       )}
       {dialog === "csv" && (
@@ -960,6 +989,144 @@ function ImportCsvDialog({
             {progress ? "Uvoz…" : `Uvezi ${dataRows.length || ""}`.trim()}
           </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// --- Oslovljavanje ---
+
+function SalutationButton({
+  lead,
+  onEdit,
+}: {
+  lead: LeadItem;
+  onEdit: () => void;
+}) {
+  const text = fullSalutation({
+    first_name: lead.firstName,
+    gender: lead.gender,
+    vocative: lead.vocative,
+  });
+  const manual = !!(lead.gender || lead.vocative);
+
+  return (
+    <button
+      type="button"
+      onClick={onEdit}
+      className="group inline-flex max-w-56 items-center gap-1.5 rounded text-left text-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      aria-label={`Oslovljavanje: ${text}. Izmeni`}
+      title={
+        manual ? "Ručno podešeno" : "Automatski po imenu — klikni za ispravku"
+      }
+    >
+      <span className="truncate">{text}</span>
+      <PencilIcon
+        className="size-3.5 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100"
+        aria-hidden
+      />
+    </button>
+  );
+}
+
+const AUTO = "auto";
+
+function SalutationDialog({
+  lead,
+  onClose,
+}: {
+  lead: LeadItem;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [gender, setGender] = useState(
+    lead.gender === "m" || lead.gender === "f" ? lead.gender : AUTO,
+  );
+  const [vocative, setVocative] = useState(lead.vocative ?? "");
+  const [isPending, startTransition] = useTransition();
+
+  const genderValue = gender === AUTO ? null : (gender as Gender);
+  const preview = fullSalutation({
+    first_name: lead.firstName,
+    gender: genderValue,
+    vocative,
+  });
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    startTransition(async () => {
+      const result = await setContactSalutation(lead.contactId, {
+        gender: gender === AUTO ? "" : gender,
+        vocative,
+      });
+      if (result.ok) {
+        toast.success(result.message);
+        router.refresh();
+        onClose();
+      } else {
+        toast.error(result.error);
+      }
+    });
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={save} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Oslovljavanje</DialogTitle>
+            <DialogDescription>
+              {lead.name ?? lead.email}. Važi za ovaj kontakt u svim kampanjama
+              i u ručnim mejlovima.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="sal-gender">Pol</Label>
+              <Select value={gender} onValueChange={setGender}>
+                <SelectTrigger id="sal-gender" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={AUTO}>Automatski po imenu</SelectItem>
+                  <SelectItem value="m">Muški</SelectItem>
+                  <SelectItem value="f">Ženski</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="sal-vocative">Ime u vokativu</Label>
+              <Input
+                id="sal-vocative"
+                value={vocative}
+                onChange={(e) => setVocative(e.target.value)}
+                placeholder={
+                  vocativeOf(lead.firstName, genderValue) || "npr. Predraže"
+                }
+                maxLength={100}
+                autoComplete="off"
+                autoFocus
+              />
+            </div>
+          </div>
+
+          <p
+            className="rounded-md bg-muted px-3 py-2 text-sm"
+            aria-live="polite"
+          >
+            U mejlu: <strong>{preview},</strong>
+          </p>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Otkaži
+            </Button>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? "Čuvanje…" : "Sačuvaj"}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -9,7 +9,7 @@ import {
   mintAccessToken,
   sendGmailMessage,
 } from "@/lib/email/google";
-import { verifyImap, type ImapConfig } from "@/lib/email/imap";
+import { appendToSent, verifyImap, type ImapConfig } from "@/lib/email/imap";
 import { buildMimeMessage, type MimeMessage } from "@/lib/email/mime";
 import {
   sendSmtpRaw,
@@ -209,13 +209,25 @@ async function sendViaSmtp(
     attachments: [],
   });
 
-  return sendSmtpRaw(
+  const result = await sendSmtpRaw(
     config,
     { from: account.email, to: [message.to, ...message.cc, ...message.bcc] },
     mime,
     messageId,
   );
+
+  // Kopija u "Poslato", da nit bude potpuna i u sopstvenom sandučetu
+  const imap = imapConfig(account);
+  if (result.ok && imap && !SMTP_SAVES_SENT.test(config.host)) {
+    await appendToSent(imap, mime);
+  }
+
+  return result;
 }
+
+// Ovi serveri sami čuvaju poslato u "Poslato" — kopija bi bila duplikat
+const SMTP_SAVES_SENT =
+  /(^|\.)(smtp\.gmail\.com|smtp\.googlemail\.com|smtp\.office365\.com|smtp-mail\.outlook\.com)$/i;
 
 export type AccountTestResult = {
   sending: { ok: boolean; error?: string };

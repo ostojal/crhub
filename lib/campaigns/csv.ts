@@ -106,6 +106,16 @@ export const LEAD_FIELDS = [
     label: "Telefon",
     aliases: ["telefon", "phone", "tel", "mobilni", "mobile"],
   },
+  {
+    key: "gender",
+    label: "Pol (m/ž)",
+    aliases: ["pol", "gender", "sex", "rod"],
+  },
+  {
+    key: "vocative",
+    label: "Ime u vokativu",
+    aliases: ["vokativ", "vocative", "oslovljavanje", "ime_vokativ"],
+  },
 ] as const;
 
 export type LeadFieldKey = (typeof LEAD_FIELDS)[number]["key"];

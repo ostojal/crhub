@@ -32,6 +32,7 @@ import {
 import {
   DEFAULT_ACCOUNT_DAILY_LIMIT,
   DEFAULT_INTERVAL_MINUTES,
+  DEFAULT_MAX_INTERVAL_MINUTES,
   MAX_ACCOUNT_DAILY_LIMIT,
   MAX_INTERVAL_MINUTES,
   RAMP_START,
@@ -48,6 +49,7 @@ import {
   Trash2Icon,
   TriangleAlertIcon,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
@@ -63,6 +65,7 @@ export type AccountItem = {
   dailyLimit: number;
   effectiveLimit: number;
   minIntervalMinutes: number;
+  maxIntervalMinutes: number;
   rampUp: boolean;
   signature: string | null;
   sentToday: number;
@@ -224,7 +227,11 @@ export function AccountsSection({
                       account.effectiveLimit < account.dailyLimit
                         ? ` (zagrevanje, cilj ${account.dailyLimit})`
                         : ""}
-                      {" · "}razmak {account.minIntervalMinutes} min
+                      {" · "}razmak{" "}
+                      {account.minIntervalMinutes === account.maxIntervalMinutes
+                        ? account.minIntervalMinutes
+                        : `${account.minIntervalMinutes}–${account.maxIntervalMinutes}`}{" "}
+                      min
                       {" · "}
                       {account.canRead
                         ? account.lastSyncedAt
@@ -347,6 +354,76 @@ function NumberField({
   );
 }
 
+// Razmak između dva mejla sa naloga: svaki put nasumično u opsegu od–do
+function IntervalRange({
+  idPrefix,
+  min,
+  max,
+  onMinChange,
+  onMaxChange,
+}: {
+  idPrefix: string;
+  min: number;
+  max: number;
+  onMinChange: (value: number) => void;
+  onMaxChange: (value: number) => void;
+}) {
+  const valid =
+    Number.isFinite(min) && Number.isFinite(max) && min >= 1 && max >= min;
+  const perHour = valid ? Math.floor(60 / ((min + max) / 2)) : null;
+
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">
+        Razmak između mejlova (nasumično)
+      </legend>
+      <div className="flex items-center gap-2 text-sm">
+        <Label htmlFor={`${idPrefix}-min`} className="font-normal">
+          od
+        </Label>
+        <Input
+          id={`${idPrefix}-min`}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={MAX_INTERVAL_MINUTES}
+          value={Number.isFinite(min) ? min : ""}
+          onChange={(e) => onMinChange(Number(e.target.value))}
+          className="w-20"
+          required
+        />
+        <Label htmlFor={`${idPrefix}-max`} className="font-normal">
+          do
+        </Label>
+        <Input
+          id={`${idPrefix}-max`}
+          type="number"
+          inputMode="numeric"
+          min={Number.isFinite(min) ? Math.max(1, min) : 1}
+          max={MAX_INTERVAL_MINUTES}
+          value={Number.isFinite(max) ? max : ""}
+          onChange={(e) => onMaxChange(Number(e.target.value))}
+          className="w-20"
+          aria-invalid={valid ? undefined : true}
+          required
+        />
+        <span>minuta</span>
+      </div>
+      <p
+        className={cn(
+          "text-xs",
+          valid ? "text-muted-foreground" : "text-destructive",
+        )}
+        aria-live="polite"
+      >
+        {valid
+          ? `Posle svakog mejla nalog čeka nasumično između ${min} i ${max} min — najviše oko ${perHour} mejlova na sat.`
+          : "„Do” mora biti veće ili jednako „od”."}
+      </p>
+    </fieldset>
+  );
+}
+
 function SmtpDialog({
   account,
   onClose,
@@ -380,6 +457,9 @@ function SmtpDialog({
   );
   const [intervalMinutes, setIntervalMinutes] = useState(
     account?.minIntervalMinutes ?? DEFAULT_INTERVAL_MINUTES,
+  );
+  const [maxIntervalMinutes, setMaxIntervalMinutes] = useState(
+    account?.maxIntervalMinutes ?? DEFAULT_MAX_INTERVAL_MINUTES,
   );
   const [isPending, startTransition] = useTransition();
 
@@ -415,6 +495,7 @@ function SmtpDialog({
         imapSameAsSmtp: imapSame,
         dailyLimit,
         minIntervalMinutes: intervalMinutes,
+        maxIntervalMinutes,
       });
       if (response.ok) {
         toast.success(response.message);
@@ -614,13 +695,12 @@ function SmtpDialog({
               min={1}
               max={MAX_ACCOUNT_DAILY_LIMIT}
             />
-            <NumberField
-              id="acc-interval"
-              label="Najmanji razmak između mejlova (min)"
-              value={intervalMinutes}
-              onChange={setIntervalMinutes}
-              min={1}
-              max={MAX_INTERVAL_MINUTES}
+            <IntervalRange
+              idPrefix="acc-interval"
+              min={intervalMinutes}
+              max={maxIntervalMinutes}
+              onMinChange={setIntervalMinutes}
+              onMaxChange={setMaxIntervalMinutes}
             />
           </div>
 
@@ -652,6 +732,9 @@ function SettingsDialog({
   const [intervalMinutes, setIntervalMinutes] = useState(
     account.minIntervalMinutes,
   );
+  const [maxIntervalMinutes, setMaxIntervalMinutes] = useState(
+    account.maxIntervalMinutes,
+  );
   const [rampUp, setRampUp] = useState(account.rampUp);
   const [paused, setPaused] = useState(account.status === "paused");
   const [signature, setSignature] = useState(account.signature ?? "");
@@ -665,6 +748,7 @@ function SettingsDialog({
         fromName,
         dailyLimit,
         minIntervalMinutes: intervalMinutes,
+        maxIntervalMinutes,
         rampUp,
         signature,
         paused,
@@ -708,13 +792,12 @@ function SettingsDialog({
               min={1}
               max={MAX_ACCOUNT_DAILY_LIMIT}
             />
-            <NumberField
-              id="set-interval"
-              label="Najmanji razmak između mejlova (min)"
-              value={intervalMinutes}
-              onChange={setIntervalMinutes}
-              min={1}
-              max={MAX_INTERVAL_MINUTES}
+            <IntervalRange
+              idPrefix="set-interval"
+              min={intervalMinutes}
+              max={maxIntervalMinutes}
+              onMinChange={setIntervalMinutes}
+              onMaxChange={setMaxIntervalMinutes}
             />
           </div>
 

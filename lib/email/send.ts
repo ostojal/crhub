@@ -306,7 +306,9 @@ async function send(
   if (email.contact_id) {
     const { data: contact } = await supabase
       .from("contacts")
-      .select("first_name, last_name, company, job_title, city")
+      .select(
+        "first_name, last_name, company, job_title, city, gender, vocative",
+      )
       .eq("id", email.contact_id)
       .maybeSingle();
 

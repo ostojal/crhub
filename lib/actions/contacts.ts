@@ -9,6 +9,7 @@ import { setContactStatus } from "@/lib/contact-status";
 import { checkProjectRole, checkRole } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
+import { parseGender } from "@/lib/email/salutation";
 import { cleanText, isId, isOneOf, normalizeEmail } from "@/lib/validate";
 import { revalidatePath } from "next/cache";
 
@@ -25,6 +26,10 @@ export type ContactInput = {
   city?: string;
   category?: string;
   notes?: string;
+  // "m" / "f" / "" (automatski po imenu)
+  gender?: string;
+  // Ime u vokativu za oslovljavanje; prazno = automatski
+  vocative?: string;
 };
 
 type ContactRowInput = {
@@ -38,6 +43,8 @@ type ContactRowInput = {
   city: string | null;
   category: string | null;
   notes: string | null;
+  gender?: "m" | "f" | null;
+  vocative?: string | null;
 };
 
 type ParsedContact =
@@ -75,6 +82,14 @@ function parseContactInput(input: ContactInput): ParsedContact {
       city: cleanText(input.city, 100),
       category: rawCategory,
       notes: cleanText(input.notes, 2000),
+      // Polja oslovljavanja šalje samo forma koja ih prikazuje — bez njih
+      // se postojeće vrednosti ne diraju
+      ...(input.gender !== undefined
+        ? { gender: parseGender(input.gender) }
+        : {}),
+      ...(input.vocative !== undefined
+        ? { vocative: cleanText(input.vocative, 100) }
+        : {}),
     },
   };
 }
@@ -105,6 +120,32 @@ export async function createContact(
 
   revalidateContactPaths();
   return { ok: true, message: "Kontakt je dodat." };
+}
+
+// Samo oslovljavanje (pol i vokativ) — ispravka iz liste leadova kampanje.
+// Sme i urednik, jer ne menja podatke kontakta, samo oblik obraćanja.
+export async function setContactSalutation(
+  contactId: number,
+  input: { gender: string; vocative: string },
+): Promise<ActionResult> {
+  const me = await checkRole("admin", "editor");
+  if (!me) return { ok: false, error: NO_PERMISSION };
+  if (!isId(contactId)) return { ok: false, error: "Nepoznat kontakt." };
+
+  const supabase = createClient();
+  const { error } = await supabase
+    .from("contacts")
+    .update({
+      gender: parseGender(input.gender),
+      vocative: cleanText(input.vocative, 100),
+    })
+    .eq("id", contactId);
+
+  if (error) return { ok: false, error: "Greška pri čuvanju oslovljavanja." };
+
+  revalidateContactPaths(contactId);
+  revalidatePath("/kampanje/[id]", "page");
+  return { ok: true, message: "Oslovljavanje je sačuvano." };
 }
 
 export async function updateContact(

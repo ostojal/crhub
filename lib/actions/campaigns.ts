@@ -19,6 +19,7 @@ import {
   usedPlaceholders,
 } from "@/lib/campaigns/render";
 import { isValidTimeZone } from "@/lib/campaigns/time";
+import { parseGender } from "@/lib/email/salutation";
 import { CONTACT_CATEGORIES, COMMUNICATION_STATUSES } from "@/lib/constants";
 import { getContactStatuses } from "@/lib/contact-status";
 import { checkProjectRole, type CurrentUser } from "@/lib/dal";
@@ -39,6 +40,7 @@ import {
   restoreInlineImages,
   storeInlineImages,
 } from "@/lib/email/stored-images";
+import { matchesSearch } from "@/lib/search-text";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
@@ -140,6 +142,7 @@ export type CampaignSettingsInput = {
   trackOpens: boolean;
   trackClicks: boolean;
   unsubscribeLink: boolean;
+  textOnly: boolean;
   accountIds: number[];
 };
 
@@ -216,6 +219,7 @@ export async function updateCampaignSettings(
       track_opens: !!input.trackOpens,
       track_clicks: !!input.trackClicks,
       unsubscribe_link: !!input.unsubscribeLink,
+      text_only: !!input.textOnly,
       updated_at: new Date().toISOString(),
     })
     .eq("id", id);
@@ -491,6 +495,7 @@ export async function duplicateCampaign(
       track_opens: campaign.track_opens,
       track_clicks: campaign.track_clicks,
       unsubscribe_link: campaign.unsubscribe_link,
+      text_only: campaign.text_only,
       created_by: me.id,
     })
     .select("id")
@@ -553,7 +558,7 @@ async function filterContacts(
   const data = await fetchAll((from, to) => {
     let query = supabase
       .from("contacts")
-      .select("id, email, first_name, last_name, company")
+      .select("id, email, first_name, last_name, company, job_title, city")
       .not("email", "is", null)
       .neq("email", "");
     if (filter.category === "none") query = query.is("category", null);
@@ -565,14 +570,12 @@ async function filterContacts(
     .map((c) => ({ ...c, email: normalizeEmail(c.email ?? "") }))
     .filter((c): c is typeof c & { email: string } => !!c.email);
 
-  const search = filter.search.trim().toLowerCase();
-  if (search) {
+  if (filter.search.trim()) {
     contacts = contacts.filter((c) =>
-      [c.first_name, c.last_name, c.company, c.email]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(search),
+      matchesSearch(
+        [c.first_name, c.last_name, c.company, c.email, c.job_title, c.city],
+        filter.search,
+      ),
     );
   }
 
@@ -778,6 +781,8 @@ export type ImportLeadRow = {
   job_title?: string;
   city?: string;
   phone?: string;
+  gender?: string;
+  vocative?: string;
   custom?: Record<string, string>;
 };
 
@@ -853,6 +858,8 @@ export async function importCampaignLeads(
             job_title: cleanText(row.job_title, 200),
             city: cleanText(row.city, 100),
             phone: cleanText(row.phone, 50),
+            gender: parseGender(row.gender),
+            vocative: cleanText(row.vocative, 100),
           };
         }),
       )
@@ -862,6 +869,34 @@ export async function importCampaignLeads(
       if (c.email) contactByEmail.set(c.email.toLowerCase(), c.id);
     }
     created += data?.length ?? 0;
+  }
+
+  // Pol i vokativ iz CSV-a važe i za postojeće kontakte (ispravka
+  // oslovljavanja je obično i razlog za tu kolonu)
+  const createdNow = new Set(missing);
+  const salutationUpdates = emails.flatMap((email) => {
+    const row = byEmail.get(email)!;
+    const contactId = contactByEmail.get(email);
+    const gender = parseGender(row.gender);
+    const vocative = cleanText(row.vocative, 100);
+    if (!contactId || createdNow.has(email) || (!gender && !vocative))
+      return [];
+    return [
+      {
+        contactId,
+        patch: {
+          ...(gender ? { gender } : {}),
+          ...(vocative ? { vocative } : {}),
+        },
+      },
+    ];
+  });
+  for (const part of chunks(salutationUpdates, 20)) {
+    await Promise.all(
+      part.map(({ contactId, patch }) =>
+        supabase.from("contacts").update(patch).eq("id", contactId),
+      ),
+    );
   }
 
   const leads = emails
@@ -984,7 +1019,7 @@ export async function sendCampaignTestEmail(
       supabase
         .from("campaign_leads")
         .select(
-          "id, custom_fields, contacts(first_name, last_name, company, job_title, city)",
+          "id, custom_fields, contacts(first_name, last_name, company, job_title, city, gender, vocative)",
         )
         .eq("campaign_id", id)
         .order("id")
@@ -1014,10 +1049,14 @@ export async function sendCampaignTestEmail(
       html,
     });
 
-  let body = render(variant.body, true);
+  let body = render(variant.body, true).replace(
+    /\{\{\s*odjava\s*\}\}/gi,
+    '<a href="#">odjavite se</a>',
+  );
   if (account.signature?.trim()) body = `${body}<br><br>${account.signature}`;
   const html = await restoreInlineImages(supabase, body);
   const { html: mimeHtml, images } = extractInlineImages(html);
+  const textOnly = access.campaign.text_only;
 
   const result = await sendFromAccount(account, {
     to,
@@ -1025,8 +1064,8 @@ export async function sendCampaignTestEmail(
     bcc: [],
     subject: `[PROBA] ${render(variant.subject || "(odgovor u niti)", false)}`,
     bodyText: htmlToText(mimeHtml),
-    bodyHtml: mimeHtml,
-    inlineImages: images,
+    bodyHtml: textOnly ? null : mimeHtml,
+    inlineImages: textOnly ? [] : images,
   });
 
   if (!result.ok)

@@ -51,6 +51,8 @@ export type ComposeContact = {
   company: string | null;
   job_title: string | null;
   city: string | null;
+  gender: string | null;
+  vocative: string | null;
 };
 
 export type ComposeContext =
@@ -102,7 +104,9 @@ export async function getComposeContext(
   ] = await Promise.all([
     supabase
       .from("contacts")
-      .select("id, email, first_name, last_name, company, job_title, city")
+      .select(
+        "id, email, first_name, last_name, company, job_title, city, gender, vocative",
+      )
       .eq("id", contactId)
       .maybeSingle(),
     supabase

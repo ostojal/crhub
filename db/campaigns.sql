@@ -38,8 +38,8 @@ create table if not exists public.email_accounts (
 
   -- Ograničenja slanja
   daily_limit integer not null default 30 check (daily_limit between 1 and 2000),
-  -- Najmanji razmak između dva mejla sa ovog naloga (stvarni razmak je
-  -- nasumično do 50% duži, da slanje ne izgleda mašinski)
+  -- Razmak između dva mejla sa ovog naloga: svaki put nasumično između
+  -- min i max (max je dodat u odeljku 6), da slanje ne izgleda mašinski
   min_interval_minutes integer not null default 5
     check (min_interval_minutes between 1 and 240),
   -- Postepeno podizanje dnevnog limita za nove naloge/domene
@@ -98,7 +98,9 @@ create table if not exists public.campaigns (
   stop_on_auto_reply boolean not null default false,
   track_opens boolean not null default false,
   track_clicks boolean not null default false,
-  unsubscribe_link boolean not null default true,
+  -- Link za odjavu je opcija za masovno slanje; običan poslovni mejl ga
+  -- nema (vidi i odeljak 6)
+  unsubscribe_link boolean not null default false,
 
   created_by bigint references public.users(id) on delete set null,
   started_at timestamptz,
@@ -278,6 +280,40 @@ create table if not exists public.email_blocklist (
 
 create unique index if not exists email_blocklist_value_key
   on public.email_blocklist (lower(value));
+
+-- ============================================================
+-- 6) Dopune (bezbedno i ako je skripta već ranije pokrenuta)
+-- ============================================================
+-- Nasumičan razmak "od–do" minuta između dva mejla sa istog naloga
+alter table public.email_accounts
+  add column if not exists max_interval_minutes integer
+    check (max_interval_minutes between 1 and 240);
+update public.email_accounts
+  set max_interval_minutes = greatest(min_interval_minutes,
+    ceil(min_interval_minutes * 1.5)::integer)
+  where max_interval_minutes is null;
+
+-- Kampanje: odjava podrazumevano isključena, opcija "samo tekst"
+alter table public.campaigns
+  alter column unsubscribe_link set default false;
+alter table public.campaigns
+  add column if not exists text_only boolean not null default false;
+
+-- Oslovljavanje: ručno podešen pol i oblik imena u vokativu (bez njih se
+-- pogađa po imenu — "Poštovani Predraže", "Poštovana Ljubice")
+alter table public.contacts
+  add column if not exists gender text check (gender in ('m', 'f')),
+  add column if not exists vocative text;
+
+-- Aplikacija pristupa preko service role ključa; anon ključ ne vidi ništa
+-- (u email_accounts su šifrovane lozinke i tokeni)
+alter table public.email_accounts enable row level security;
+alter table public.campaigns enable row level security;
+alter table public.campaign_steps enable row level security;
+alter table public.campaign_accounts enable row level security;
+alter table public.campaign_leads enable row level security;
+alter table public.inbox_messages enable row level security;
+alter table public.email_blocklist enable row level security;
 
 -- Provera:
 --   select count(*) from public.email_accounts;

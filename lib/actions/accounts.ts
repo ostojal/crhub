@@ -63,7 +63,20 @@ export type SmtpAccountInput = {
   imapSameAsSmtp: boolean;
   dailyLimit: number;
   minIntervalMinutes: number;
+  maxIntervalMinutes: number;
 };
+
+// Razmak "od–do" minuta; null = ispravno
+function intervalError(min: number, max: number): string | null {
+  if (
+    !isIntIn(min, 1, MAX_INTERVAL_MINUTES) ||
+    !isIntIn(max, 1, MAX_INTERVAL_MINUTES)
+  ) {
+    return `Razmak između mejlova mora biti između 1 i ${MAX_INTERVAL_MINUTES} minuta.`;
+  }
+  if (max < min) return 'Razmak "do" ne može biti manji od razmaka "od".';
+  return null;
+}
 
 // Dodavanje ili izmena SMTP/IMAP naloga. Veza se proverava pre čuvanja, da
 // se pogrešna lozinka otkrije odmah, a ne tek kad kampanja krene.
@@ -92,12 +105,11 @@ export async function saveSmtpAccount(
       error: `Dnevni limit mora biti između 1 i ${MAX_ACCOUNT_DAILY_LIMIT}.`,
     };
   }
-  if (!isIntIn(input.minIntervalMinutes, 1, MAX_INTERVAL_MINUTES)) {
-    return {
-      ok: false,
-      error: `Razmak između mejlova mora biti između 1 i ${MAX_INTERVAL_MINUTES} minuta.`,
-    };
-  }
+  const smtpIntervalError = intervalError(
+    input.minIntervalMinutes,
+    input.maxIntervalMinutes,
+  );
+  if (smtpIntervalError) return { ok: false, error: smtpIntervalError };
 
   const supabase = createClient();
 
@@ -187,6 +199,7 @@ export async function saveSmtpAccount(
       imapHost && imapPassword ? encryptSecret(imapPassword) : null,
     daily_limit: input.dailyLimit,
     min_interval_minutes: input.minIntervalMinutes,
+    max_interval_minutes: input.maxIntervalMinutes,
     status: "active" as const,
     last_error: null,
     updated_at: new Date().toISOString(),
@@ -222,6 +235,7 @@ export type AccountSettingsInput = {
   fromName: string;
   dailyLimit: number;
   minIntervalMinutes: number;
+  maxIntervalMinutes: number;
   rampUp: boolean;
   signature: string;
   paused: boolean;
@@ -240,12 +254,11 @@ export async function updateAccountSettings(
       error: `Dnevni limit mora biti između 1 i ${MAX_ACCOUNT_DAILY_LIMIT}.`,
     };
   }
-  if (!isIntIn(input.minIntervalMinutes, 1, MAX_INTERVAL_MINUTES)) {
-    return {
-      ok: false,
-      error: `Razmak mora biti između 1 i ${MAX_INTERVAL_MINUTES} minuta.`,
-    };
-  }
+  const settingsIntervalError = intervalError(
+    input.minIntervalMinutes,
+    input.maxIntervalMinutes,
+  );
+  if (settingsIntervalError) return { ok: false, error: settingsIntervalError };
 
   const signature = input.signature?.trim() ?? "";
   if (signature.length > MAX_SIGNATURE_CHARS) {
@@ -270,6 +283,7 @@ export async function updateAccountSettings(
       from_name: cleanText(input.fromName, 100),
       daily_limit: input.dailyLimit,
       min_interval_minutes: input.minIntervalMinutes,
+      max_interval_minutes: input.maxIntervalMinutes,
       ramp_up: !!input.rampUp,
       signature: signature ? sanitizeEmailHtml(signature) : null,
       status,

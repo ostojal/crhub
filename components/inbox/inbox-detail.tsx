@@ -72,12 +72,16 @@ export function InboxDetail({
   canReply,
   replyNote,
   backHref,
+  nextHref = null,
+  prevHref = null,
 }: {
   message: InboxDetailMessage;
   thread: ThreadItem[];
   canReply: boolean;
   replyNote: string | null;
   backHref: string;
+  nextHref?: string | null;
+  prevHref?: string | null;
 }) {
   const router = useRouter();
   const [label, setLabel] = useState<InboxLabel | null>(message.label);
@@ -118,6 +122,34 @@ export function InboxDetail({
       if (result.ok) router.push(backHref);
       else toast.error(result.error);
     });
+
+  const canReplyHere = canReply && message.kind !== "bounce";
+
+  // Prečice kao u Gmail-u: j/k sledeća/prethodna, r odgovor, u nepročitano,
+  // Esc nazad na listu. Ne rade dok se kuca u polje.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          target.closest("[role=dialog],[role=listbox],[role=menu]"))
+      ) {
+        return;
+      }
+      if (event.key === "j" && nextHref) router.push(nextHref);
+      else if (event.key === "k" && prevHref) router.push(prevHref);
+      else if (event.key === "r" && canReplyHere) setReplying(true);
+      else if (event.key === "u") markUnread();
+      else if (event.key === "Escape") router.push(backHref);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const sendReply = () => {
     if (isEmptyHtml(body)) {
@@ -225,8 +257,12 @@ export function InboxDetail({
               ))}
             </SelectContent>
           </Select>
-          {canReply && message.kind !== "bounce" && !replying && (
-            <Button size="sm" onClick={() => setReplying(true)}>
+          {canReplyHere && !replying && (
+            <Button
+              size="sm"
+              onClick={() => setReplying(true)}
+              aria-keyshortcuts="R"
+            >
               <ReplyIcon />
               Odgovori
             </Button>
@@ -256,6 +292,13 @@ export function InboxDetail({
         {replyNote && (
           <p className="text-xs text-muted-foreground">{replyNote}</p>
         )}
+        <p className="hidden text-xs text-muted-foreground md:block">
+          Prečice: <kbd className="font-mono">j</kbd>/
+          <kbd className="font-mono">k</kbd> sledeća/prethodna ·{" "}
+          <kbd className="font-mono">r</kbd> odgovori ·{" "}
+          <kbd className="font-mono">u</kbd> nepročitano ·{" "}
+          <kbd className="font-mono">Esc</kbd> lista
+        </p>
       </header>
 
       {replying && (

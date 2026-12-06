@@ -187,3 +187,44 @@ export async function syncImapInbox(
 }
 
 export { describe as describeImapError };
+
+// Uobičajeni nazivi foldera za poslate poruke kad server ne označava
+// folder kao \\Sent
+const SENT_NAMES = new Set([
+  "sent",
+  "sent items",
+  "sent messages",
+  "sent mail",
+  "inbox.sent",
+  "inbox/sent",
+  "poslato",
+  "poslate poruke",
+]);
+
+// Kopija poslatog mejla u folder "Poslato". SMTP to sam ne radi (osim
+// Gmail-a i Microsoft 365), pa bez ovoga u sopstvenom webmail-u odgovor
+// stoji bez originalnog mejla. Najbolji pokušaj: neuspeh ne ruši slanje.
+export async function appendToSent(
+  config: ImapConfig,
+  raw: string,
+): Promise<boolean> {
+  const imap = client(config);
+  try {
+    await imap.connect();
+    const boxes = await imap.list();
+    const sent =
+      boxes.find((box) => box.specialUse === "\\Sent") ??
+      boxes.find(
+        (box) =>
+          SENT_NAMES.has(box.path.toLowerCase()) ||
+          SENT_NAMES.has(box.name.toLowerCase()),
+      );
+    if (!sent) return false;
+    await imap.append(sent.path, raw, ["\\Seen"], new Date());
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await imap.logout().catch(() => imap.close());
+  }
+}
