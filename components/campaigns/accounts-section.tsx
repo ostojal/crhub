@@ -35,8 +35,6 @@ import {
   DEFAULT_MAX_INTERVAL_MINUTES,
   MAX_ACCOUNT_DAILY_LIMIT,
   MAX_INTERVAL_MINUTES,
-  RAMP_START,
-  RAMP_STEP,
   SMTP_PRESETS,
 } from "@/lib/campaigns/constants";
 import { formatDistanceToNow } from "date-fns";
@@ -67,6 +65,8 @@ export type AccountItem = {
   minIntervalMinutes: number;
   maxIntervalMinutes: number;
   rampUp: boolean;
+  rampStart: number;
+  rampStep: number;
   signature: string | null;
   sentToday: number;
   canRead: boolean;
@@ -736,6 +736,8 @@ function SettingsDialog({
     account.maxIntervalMinutes,
   );
   const [rampUp, setRampUp] = useState(account.rampUp);
+  const [rampStart, setRampStart] = useState(account.rampStart);
+  const [rampStep, setRampStep] = useState(account.rampStep);
   const [paused, setPaused] = useState(account.status === "paused");
   const [signature, setSignature] = useState(account.signature ?? "");
   const [isPending, startTransition] = useTransition();
@@ -750,6 +752,8 @@ function SettingsDialog({
         minIntervalMinutes: intervalMinutes,
         maxIntervalMinutes,
         rampUp,
+        rampStart,
+        rampStep,
         signature,
         paused,
       });
@@ -801,18 +805,40 @@ function SettingsDialog({
             />
           </div>
 
-          <label className="flex items-start gap-2 text-sm">
-            <Checkbox
-              className="mt-0.5"
-              checked={rampUp}
-              onCheckedChange={(v) => setRampUp(v === true)}
-            />
-            <span>
-              Postepeno zagrevanje — kreće od {RAMP_START} mejlova dnevno i
-              svakog dana raste za {RAMP_STEP}, do dnevnog limita. Preporučeno
-              za nove naloge i domene.
-            </span>
-          </label>
+          <div className="space-y-3">
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox
+                className="mt-0.5"
+                checked={rampUp}
+                onCheckedChange={(v) => setRampUp(v === true)}
+              />
+              <span>
+                Postepeno zagrevanje — kreće od manjeg broja mejlova dnevno i
+                svakog dana raste, do dnevnog limita. Preporučeno za nove
+                naloge i domene.
+              </span>
+            </label>
+            {rampUp && (
+              <div className="grid gap-4 pl-6 sm:grid-cols-2">
+                <NumberField
+                  id="set-ramp-start"
+                  label="Kreće od (mejlova dnevno)"
+                  value={rampStart}
+                  onChange={setRampStart}
+                  min={1}
+                  max={MAX_ACCOUNT_DAILY_LIMIT}
+                />
+                <NumberField
+                  id="set-ramp-step"
+                  label="Povećanje svakog dana za"
+                  value={rampStep}
+                  onChange={setRampStep}
+                  min={1}
+                  max={MAX_ACCOUNT_DAILY_LIMIT}
+                />
+              </div>
+            )}
+          </div>
 
           <label className="flex items-center gap-2 text-sm">
             <Checkbox

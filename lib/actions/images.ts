@@ -115,6 +115,23 @@ export async function fetchImageAsDataUrl(
   const me = await checkRole("admin", "editor", "user");
   if (!me) return { ok: false, reason: "blocked_url" };
 
+  const result = await fetchImage(rawUrl);
+  if (result.ok) return result;
+
+  // Gmail slike iz primljenih mejlova prikazuje preko svog proxy-ja:
+  // https://ci3.googleusercontent.com/meips/…#https://original/slika.png.
+  // Kad proxy odbije, pokušava se originalna adresa iza "#".
+  const hash = rawUrl.indexOf("#");
+  const original = hash >= 0 ? rawUrl.slice(hash + 1) : "";
+  if (/^https?:\/\//i.test(original)) {
+    const fallback = await fetchImage(original);
+    if (fallback.ok) return fallback;
+  }
+
+  return result;
+}
+
+async function fetchImage(rawUrl: string): Promise<FetchedImage> {
   const target = publicHttpUrl(rawUrl);
   if (!target) return { ok: false, reason: "blocked_url" };
 

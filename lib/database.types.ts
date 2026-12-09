@@ -71,6 +71,9 @@ export type EmailAccountRow = {
   min_interval_minutes: number;
   max_interval_minutes: number | null;
   ramp_up: boolean;
+  ramp_start: number;
+  ramp_step: number;
+  ramp_started_at: string | null;
   signature: string | null;
   status: "active" | "paused" | "broken";
   last_error: string | null;

@@ -96,9 +96,9 @@ export const MAX_IMPORT_ROWS = 5000;
 export const MAX_SUBJECT_CHARS = 300;
 export const MAX_STEP_BODY_CHARS = 200_000;
 
-// Nov nalog ne treba odmah da šalje punim kapacitetom: kreće od RAMP_START
-// mejlova dnevno i svakog dana dobija još RAMP_STEP, dok ne stigne do
-// sopstvenog dnevnog limita
+// Nov nalog ne treba odmah da šalje punim kapacitetom: kreće od ramp_start
+// mejlova dnevno i svakog dana dobija još ramp_step, dok ne stigne do
+// sopstvenog dnevnog limita. Ovo su podrazumevane vrednosti za nalog.
 export const RAMP_START = 5;
 export const RAMP_STEP = 3;
 

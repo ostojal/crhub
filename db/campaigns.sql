@@ -305,6 +305,18 @@ alter table public.contacts
   add column if not exists gender text check (gender in ('m', 'f')),
   add column if not exists vocative text;
 
+-- Postepeno zagrevanje: od koliko mejlova dnevno kreće i za koliko raste
+alter table public.email_accounts
+  add column if not exists ramp_start integer not null default 5
+    check (ramp_start between 1 and 2000),
+  add column if not exists ramp_step integer not null default 3
+    check (ramp_step between 1 and 2000),
+  -- Zagrevanje se broji od trenutka uključivanja, ne od dodavanja naloga
+  add column if not exists ramp_started_at timestamptz;
+update public.email_accounts
+  set ramp_started_at = created_at
+  where ramp_up and ramp_started_at is null;
+
 -- Aplikacija pristupa preko service role ključa; anon ključ ne vidi ništa
 -- (u email_accounts su šifrovane lozinke i tokeni)
 alter table public.email_accounts enable row level security;

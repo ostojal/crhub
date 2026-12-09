@@ -278,15 +278,27 @@ export async function testAccount(
 
 // Dnevni limit naloga, uz postepeno podizanje za nove naloge
 export function effectiveDailyLimit(
-  account: Pick<EmailAccountRow, "daily_limit" | "ramp_up" | "created_at">,
+  account: Pick<
+    EmailAccountRow,
+    | "daily_limit"
+    | "ramp_up"
+    | "ramp_start"
+    | "ramp_step"
+    | "ramp_started_at"
+    | "created_at"
+  >,
   now = new Date(),
 ): number {
   if (!account.ramp_up) return account.daily_limit;
   const days = Math.max(
     0,
     Math.floor(
-      (now.getTime() - new Date(account.created_at).getTime()) / 86_400_000,
+      (now.getTime() -
+        new Date(account.ramp_started_at ?? account.created_at).getTime()) /
+        86_400_000,
     ),
   );
-  return Math.min(account.daily_limit, RAMP_START + RAMP_STEP * days);
+  const start = account.ramp_start ?? RAMP_START;
+  const step = account.ramp_step ?? RAMP_STEP;
+  return Math.min(account.daily_limit, start + step * days);
 }

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import {
   fetchImageAsDataUrl,
+  type FetchedImage,
   type ImageFetchFailure,
 } from "@/lib/actions/images";
 import { MAX_INLINE_IMAGE_BYTES } from "@/lib/constants";
@@ -101,6 +102,41 @@ const IMAGE_FAILURE_MESSAGES: Record<ImageFetchFailure, string> = {
   network: "Server sa slikom se nije odazvao.",
   blocked_url: "Adresa slike nije dozvoljena.",
 };
+
+// Slika se prvo traži iz pretraživača: Google-ovi CDN-ovi (googleusercontent)
+// šalju CORS zaglavlja i pretraživaču daju sliku i kad server iz data centra
+// odbiju. Ako to ne prođe (CORS, prijava), sliku povlači server.
+async function fetchImageInBrowser(src: string): Promise<string | null> {
+  try {
+    const response = await fetch(src, {
+      mode: "cors",
+      credentials: "omit",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+
+    const blob = await response.blob();
+    // SVG može da nosi skript, a HTML znači stranu za prijavu
+    if (!/^image\/(png|jpe?g|gif|webp|bmp)$/i.test(blob.type)) return null;
+    if (blob.size > MAX_INLINE_IMAGE_BYTES) return null;
+
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function fetchRemoteImage(src: string): Promise<FetchedImage> {
+  const dataUrl = await fetchImageInBrowser(src);
+  if (dataUrl) return { ok: true, dataUrl };
+  return fetchImageAsDataUrl(src);
+}
 
 export function RichTextEditor({
   defaultValue,
@@ -350,6 +386,16 @@ export function RichTextEditor({
     const keepEmbedded = (src: string) =>
       src.startsWith("data:") ? src : null;
 
+    // Do sada su ove slike nestajale bez ikakve poruke
+    const unreachable = imageSources(clean).filter(
+      (src) => !src.startsWith("data:") && !isRemoteImageSource(src),
+    ).length;
+    if (unreachable > 0) {
+      toast.warning(
+        `${unreachable === 1 ? "Jedna slika nije preneta" : `${unreachable} slika nije preneto`} — Gmail je drži kao prilog, pa se ne može kopirati. Kopiraj potpis iz Gmail podešavanja (Settings → Signature) ili dodaj sliku dugmetom za sliku.`,
+      );
+    }
+
     const remote = [
       ...new Set(imageSources(clean).filter(isRemoteImageSource)),
     ];
@@ -364,7 +410,7 @@ export function RichTextEditor({
       remote.length === 1 ? "Preuzimanje slike…" : "Preuzimanje slika…",
     );
 
-    Promise.all(remote.map((src) => fetchImageAsDataUrl(src)))
+    Promise.all(remote.map((src) => fetchRemoteImage(src)))
       .then((results) => {
         const inlined = new Map(
           remote.map((src, index) => {

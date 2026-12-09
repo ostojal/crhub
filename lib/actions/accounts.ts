@@ -237,6 +237,8 @@ export type AccountSettingsInput = {
   minIntervalMinutes: number;
   maxIntervalMinutes: number;
   rampUp: boolean;
+  rampStart: number;
+  rampStep: number;
   signature: string;
   paused: boolean;
 };
@@ -254,6 +256,20 @@ export async function updateAccountSettings(
       error: `Dnevni limit mora biti između 1 i ${MAX_ACCOUNT_DAILY_LIMIT}.`,
     };
   }
+  if (input.rampUp) {
+    if (!isIntIn(input.rampStart, 1, MAX_ACCOUNT_DAILY_LIMIT)) {
+      return {
+        ok: false,
+        error: `Početni broj mejlova mora biti između 1 i ${MAX_ACCOUNT_DAILY_LIMIT}.`,
+      };
+    }
+    if (!isIntIn(input.rampStep, 1, MAX_ACCOUNT_DAILY_LIMIT)) {
+      return {
+        ok: false,
+        error: `Dnevno povećanje mora biti između 1 i ${MAX_ACCOUNT_DAILY_LIMIT}.`,
+      };
+    }
+  }
   const settingsIntervalError = intervalError(
     input.minIntervalMinutes,
     input.maxIntervalMinutes,
@@ -268,7 +284,7 @@ export async function updateAccountSettings(
   const supabase = createClient();
   const { data: account } = await supabase
     .from("email_accounts")
-    .select("status")
+    .select("status, ramp_up")
     .eq("id", input.id)
     .maybeSingle();
   if (!account) return { ok: false, error: "Nalog više ne postoji." };
@@ -285,6 +301,14 @@ export async function updateAccountSettings(
       min_interval_minutes: input.minIntervalMinutes,
       max_interval_minutes: input.maxIntervalMinutes,
       ramp_up: !!input.rampUp,
+      ...(input.rampUp
+        ? { ramp_start: input.rampStart, ramp_step: input.rampStep }
+        : {}),
+      // Zagrevanje kreće od dana kad je uključeno; ponovno uključivanje ga
+      // vraća na početak
+      ...(input.rampUp && !account.ramp_up
+        ? { ramp_started_at: new Date().toISOString() }
+        : {}),
       signature: signature ? sanitizeEmailHtml(signature) : null,
       status,
       updated_at: new Date().toISOString(),
