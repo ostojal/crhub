@@ -1,7 +1,7 @@
 import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
 import { dashValue, SortableColumnHeader } from "@/components/data-table";
-import { StatusBadge } from "@/components/status-badge";
+import { StatusPicker } from "@/components/contacts/status-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ContactCategory, Role } from "@/lib/constants";
 import { formatPhoneNumber } from "@/lib/format";
@@ -233,7 +233,8 @@ export function buildContactColumns({
         row.contact_status?.[0]?.communication_status ?? "Nepoznat",
       header: "Status",
       cell: ({ row }) => (
-        <StatusBadge
+        <StatusPicker
+          contactId={row.original.id}
           status={row.original.contact_status?.[0]?.communication_status}
           pending={row.original.email_pending}
         />

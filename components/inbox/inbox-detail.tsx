@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { FollowUpScheduler } from "@/components/inbox/follow-up-scheduler";
 import { StatusBadge } from "@/components/status-badge";
 import {
   markInboxRead,
@@ -17,6 +18,7 @@ import {
   setInboxContactStatus,
   setInboxLabel,
 } from "@/lib/actions/inbox";
+import type { LeadFollowUp } from "@/lib/campaigns/lead-schedule";
 import {
   INBOX_KIND_LABELS,
   INBOX_LABEL_LABELS,
@@ -80,6 +82,7 @@ export function InboxDetail({
   thread,
   canReply,
   replyNote,
+  followUp = null,
   backHref,
   nextHref = null,
   prevHref = null,
@@ -88,6 +91,7 @@ export function InboxDetail({
   thread: ThreadItem[];
   canReply: boolean;
   replyNote: string | null;
+  followUp?: LeadFollowUp | null;
   backHref: string;
   nextHref?: string | null;
   prevHref?: string | null;
@@ -353,6 +357,14 @@ export function InboxDetail({
           <kbd className="font-mono">Esc</kbd> lista
         </p>
       </header>
+
+      {followUp && message.kind !== "bounce" && (
+        <FollowUpScheduler
+          messageId={message.id}
+          followUp={followUp}
+          highlight={message.kind === "auto_reply"}
+        />
+      )}
 
       {replying && (
         <div className="space-y-2 rounded-md border p-3">

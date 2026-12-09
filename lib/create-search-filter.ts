@@ -67,6 +67,22 @@ function toPostgrestExpression(filter: ColumnFilter | SearchFilter): string {
   return `${filter.type}(${filter.filters.map(toPostgrestExpression).join(",")})`;
 }
 
+// Prazno polje može biti NULL, ali i '' ili samo razmaci (stari podaci,
+// default '' u tabeli) — "nema" i "ima" moraju da pokriju oba slučaja
+function missing(column: string): SearchFilter {
+  return {
+    type: "or",
+    filters: [
+      { kind: "unary", column, operator: "is-null" },
+      { kind: "binary", column, operator: "imatch", value: "^\\s*$" },
+    ],
+  };
+}
+
+function present(column: string): ColumnFilter {
+  return { kind: "binary", column, operator: "imatch", value: "\\S" };
+}
+
 // todo: keep the docs up-to-date
 /**
  * Parse the free-text search syntax used by the contacts page.
@@ -231,14 +247,7 @@ export function createSearchFilter(
             case "telefon":
               return {
                 type: "or",
-                filters: [
-                  { kind: "unary", column: "phone", operator: "is-not-null" },
-                  {
-                    kind: "unary",
-                    column: "mobile_phone",
-                    operator: "is-not-null",
-                  },
-                ],
+                filters: [present("phone"), present("mobile_phone")],
               };
 
             case "nemabroj":
@@ -246,45 +255,22 @@ export function createSearchFilter(
             case "nemafon":
               return {
                 type: "and",
-                filters: [
-                  { kind: "unary", column: "phone", operator: "is-null" },
-                  {
-                    kind: "unary",
-                    column: "mobile_phone",
-                    operator: "is-null",
-                  },
-                ],
+                filters: [missing("phone"), missing("mobile_phone")],
               };
 
             case "imafiksni":
             case "fiksni":
-              return {
-                kind: "unary",
-                column: "phone",
-                operator: "is-not-null",
-              };
+              return present("phone");
 
             case "nemafiksni":
-              return {
-                kind: "unary",
-                column: "phone",
-                operator: "is-null",
-              };
+              return missing("phone");
 
             case "imamobilni":
             case "mobilni":
-              return {
-                kind: "unary",
-                column: "mobile_phone",
-                operator: "is-not-null",
-              };
+              return present("mobile_phone");
 
             case "nemamobilni":
-              return {
-                kind: "unary",
-                column: "mobile_phone",
-                operator: "is-null",
-              };
+              return missing("mobile_phone");
 
             case "imaemail":
             case "imamail":
@@ -292,33 +278,21 @@ export function createSearchFilter(
             case "mail":
             case "email":
             case "mejl":
-              return {
-                kind: "unary",
-                column: "email",
-                operator: "is-not-null",
-              };
+              return present("email");
 
             case "nemaemail":
             case "nemamail":
             case "nemamejl":
-              return {
-                kind: "unary",
-                column: "email",
-                operator: "is-null",
-              };
+              return missing("email");
 
             case "imakontakt":
             case "kontakt":
               return {
                 type: "or",
                 filters: [
-                  { kind: "unary", column: "phone", operator: "is-not-null" },
-                  {
-                    kind: "unary",
-                    column: "mobile_phone",
-                    operator: "is-not-null",
-                  },
-                  { kind: "unary", column: "email", operator: "is-not-null" },
+                  present("phone"),
+                  present("mobile_phone"),
+                  present("email"),
                 ],
               };
 
@@ -326,13 +300,9 @@ export function createSearchFilter(
               return {
                 type: "and",
                 filters: [
-                  { kind: "unary", column: "phone", operator: "is-null" },
-                  {
-                    kind: "unary",
-                    column: "mobile_phone",
-                    operator: "is-null",
-                  },
-                  { kind: "unary", column: "email", operator: "is-null" },
+                  missing("phone"),
+                  missing("mobile_phone"),
+                  missing("email"),
                 ],
               };
 
@@ -340,19 +310,11 @@ export function createSearchFilter(
             case "imanotes":
             case "note":
             case "notes":
-              return {
-                kind: "unary",
-                column: "notes",
-                operator: "is-not-null",
-              };
+              return present("notes");
 
             case "nemanote":
             case "nemanotes":
-              return {
-                kind: "unary",
-                column: "notes",
-                operator: "is-null",
-              };
+              return missing("notes");
 
             default:
               return null;

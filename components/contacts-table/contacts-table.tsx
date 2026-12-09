@@ -17,6 +17,7 @@ import {
 } from "@/components/contacts/contact-form-dialog";
 import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
 import { ContactToolsMenu } from "@/components/contacts/contact-tools-menu";
+import { StatusPicker } from "@/components/contacts/status-picker";
 import { ImportContactsDialog } from "@/components/contacts/import-contacts-dialog";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import {
@@ -25,7 +26,6 @@ import {
 } from "@/components/interactions/log-interaction-dialog";
 import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
-import { StatusBadge } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MobileCard, MobileField } from "@/components/ui/mobile-list";
 import {
@@ -201,7 +201,11 @@ function ContactMobileCard({
           </MobileField>
         )}
         <MobileField label="Status">
-          <StatusBadge status={status} pending={contact.email_pending} />
+          <StatusPicker
+            contactId={contact.id}
+            status={status}
+            pending={contact.email_pending}
+          />
         </MobileField>
         {contact.created_at && (
           <MobileField label="Dodat">

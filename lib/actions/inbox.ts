@@ -2,6 +2,7 @@
 
 import { sendFromAccount } from "@/lib/campaigns/accounts";
 import { INBOX_LABELS } from "@/lib/campaigns/constants";
+import { scheduleLeadFollowUp } from "@/lib/campaigns/lead-schedule";
 import { COMMUNICATION_STATUSES, MAX_BODY_CHARS } from "@/lib/constants";
 import { setContactStatus } from "@/lib/contact-status";
 import { checkRole, type CurrentUser } from "@/lib/dal";
@@ -156,6 +157,43 @@ export async function setInboxContactStatus(
   revalidatePath("/moji-kontakti");
   revalidatePath(`/contacts/${message.contact_id}`);
   return { ok: true, message: `Status kontakta: ${status}.` };
+}
+
+// Sledeći follow up leada iz ove poruke ide tek od izabranog datuma (npr.
+// kad se osoba vrati sa odmora). Raspored kampanje menjaju admin i urednik.
+export async function scheduleInboxFollowUp(
+  id: number,
+  date: string,
+): Promise<ActionResult> {
+  const loaded = await loadMessage(id);
+  if (!loaded.ok) return loaded;
+  const { me, message, supabase } = loaded;
+
+  if (me.role !== "admin" && me.role !== "editor") {
+    return { ok: false, error: NO_PERMISSION };
+  }
+  if (!message.campaign_lead_id) {
+    return { ok: false, error: "Poruka nije vezana za lead kampanje." };
+  }
+  if (typeof date !== "string") {
+    return { ok: false, error: "Izaberi datum." };
+  }
+
+  const result = await scheduleLeadFollowUp(
+    supabase,
+    message.campaign_lead_id,
+    date,
+  );
+  if (!result.ok) return result;
+
+  await supabase.from("inbox_messages").update({ is_read: true }).eq("id", id);
+
+  revalidateInbox();
+  if (message.campaign_id) revalidatePath(`/kampanje/${message.campaign_id}`);
+  return {
+    ok: true,
+    message: `Follow up je zakazan — ide najranije ${result.sendAt}.`,
+  };
 }
 
 // Odgovor iz Unibox-a ide sa istog naloga i u istu nit

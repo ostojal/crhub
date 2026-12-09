@@ -367,8 +367,9 @@ export function CampaignSettingsForm({
             onChange={setStopOnAutoReply}
             title="Zaustavi niz i na automatski odgovor"
           >
-            Inače „van kancelarije” ne prekida niz — follow up stiže kad se
-            osoba vrati.
+            Inače „van kancelarije” ne prekida niz i follow up ide po rasporedu.
+            Datum sledećeg follow up-a možeš da pomeriš iz Inbox-a, u samoj
+            poruci.
           </Toggle>
           <Toggle
             checked={textOnly}

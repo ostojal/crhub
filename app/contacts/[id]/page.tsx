@@ -7,6 +7,7 @@ import {
   type ContactEmailItem,
 } from "@/components/email/contact-emails-list";
 import { InteractionsList } from "@/components/interactions/interactions-list";
+import { StatusPicker } from "@/components/contacts/status-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -157,10 +158,19 @@ export default async function ContactDetailPage({
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Badge variant="outline">{project.name}</Badge>
-            <StatusBadge
-              status={status?.communication_status}
-              pending={hasPendingEmail}
-            />
+            {/* Status menjaju admin i urednik (kao "Promeni status") */}
+            {me.role !== "user" ? (
+              <StatusPicker
+                contactId={contact.id}
+                status={status?.communication_status}
+                pending={hasPendingEmail}
+              />
+            ) : (
+              <StatusBadge
+                status={status?.communication_status}
+                pending={hasPendingEmail}
+              />
+            )}
             {status?.interest_tag && (
               <Badge variant="outline">{status.interest_tag}</Badge>
             )}

@@ -13,6 +13,10 @@ import {
   INBOX_LABEL_LABELS,
   INBOX_LABELS,
 } from "@/lib/campaigns/constants";
+import {
+  loadLeadFollowUp,
+  type LeadFollowUp,
+} from "@/lib/campaigns/lead-schedule";
 import { requireRole } from "@/lib/dal";
 import type { InboxLabel } from "@/lib/database.types";
 import { htmlToText } from "@/lib/email/html";
@@ -350,6 +354,7 @@ export default async function InboxPage({
                 thread={detail.thread}
                 canReply={detail.canReply}
                 replyNote={detail.replyNote}
+                followUp={detail.followUp}
                 backHref={href({ m: null })}
                 nextHref={position >= 0 ? neighborHref(1) : null}
                 prevHref={position >= 0 ? neighborHref(-1) : null}
@@ -382,6 +387,7 @@ async function loadDetail(
   thread: ThreadItem[];
   canReply: boolean;
   replyNote: string | null;
+  followUp: LeadFollowUp | null;
 } | null> {
   const supabase = createClient();
   const { data: message } = await supabase
@@ -452,6 +458,12 @@ async function loadDetail(
       message.contact_id ? [message.contact_id] : [],
     ),
   ]);
+
+  // Zakazivanje follow up-a iz poruke (raspored kampanje menja admin/urednik)
+  const followUp =
+    isManager && message.campaign_lead_id
+      ? await loadLeadFollowUp(supabase, message.campaign_lead_id)
+      : null;
 
   const thread: ThreadItem[] = [
     ...(sent ?? []).map((email) => ({
@@ -530,5 +542,6 @@ async function loadDetail(
     thread,
     canReply,
     replyNote,
+    followUp,
   };
 }
