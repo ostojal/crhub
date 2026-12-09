@@ -4,6 +4,7 @@ import { getContactCategories } from "@/lib/categories";
 import {
   MAX_EMAILS_PER_LOOKUP,
   MX_CHUNK,
+  emailFieldKey,
   isDomain,
 } from "@/lib/contacts/email-tools";
 import { checkProjectRole, checkRole } from "@/lib/dal";
@@ -242,7 +243,9 @@ export async function findContactsByEmails(
     return { ok: false, error: "Neispravan spisak adresa." };
   }
 
-  const wanted = new Set(emails.map((e) => e.trim().toLowerCase()));
+  // Ključ → red kako ga je korisnik uneo (za spisak nepronađenih)
+  const wanted = new Map(emails.map((e) => [emailFieldKey(e), e.trim()]));
+  wanted.delete("");
 
   let contacts: ContactEmailEntry[];
   try {
@@ -252,9 +255,11 @@ export async function findContactsByEmails(
   }
 
   // Ista adresa može biti na više kontakata (duplikati) — brišu se svi
-  const matches = contacts.filter((c) => wanted.has(c.email));
-  const found = new Set(matches.map((c) => c.email));
-  const notFound = [...wanted].filter((e) => !found.has(e));
+  const matches = contacts.filter((c) => wanted.has(emailFieldKey(c.email)));
+  const found = new Set(matches.map((c) => emailFieldKey(c.email)));
+  const notFound = [...wanted]
+    .filter(([key]) => !found.has(key))
+    .map(([, line]) => line);
 
   return { ok: true, matches, notFound };
 }

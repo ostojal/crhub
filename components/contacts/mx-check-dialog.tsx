@@ -67,8 +67,9 @@ const GROUPS: {
   {
     key: "invalid",
     title: "Neispravan format adrese",
-    description: "Adresa nije napisana kao mejl.",
-    defaultSelected: true,
+    description:
+      "Polje nije jedna ispravna adresa — npr. dve adrese odvojene zarezom ili razmak u adresi. Proveri ih pre brisanja: među njima mogu biti i ispravne adrese.",
+    defaultSelected: false,
   },
   {
     key: "typo",

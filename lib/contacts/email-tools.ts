@@ -10,26 +10,26 @@ export const MAX_EMAILS_PER_LOOKUP = 10_000;
 // Najviše domena po jednom pozivu DNS provere (pretraživač šalje u delovima)
 export const MX_CHUNK = 80;
 
-const EMAIL_IN_TEXT =
-  /[^\s@<>()[\]{},;:"'`]+@[^\s@<>()[\]{},;:"'`]+\.[a-z]{2,}/gi;
+// Ključ za poređenje sadržaja polja za mejl: bez razmaka i bez obzira na
+// velika slova. Polje se poredi celo, kako jeste — "a@x.rs, b@x.rs" je jedan
+// unos i poklapa se samo sa kontaktom koji ima baš te dve adrese u polju.
+export function emailFieldKey(value: string): string {
+  return value.replace(/\s+/g, "").toLowerCase();
+}
 
-// Sve mejl adrese iz nalepljenog teksta: jedna po redu, odvojene zarezom,
-// ili ceo izveštaj/CSV iz kog se adrese same izvuku. Bez duplikata.
-export function extractEmails(text: string): string[] {
-  const found = (text ?? "").match(EMAIL_IN_TEXT) ?? [];
-  return [
-    ...new Set(
-      found
-        .map((e) =>
-          e
-            .trim()
-            .toLowerCase()
-            .replace(/^mailto:/, ""),
-        )
-        .map((e) => e.replace(/[.]+$/, ""))
-        .filter((e) => e.length <= 200),
-    ),
-  ];
+// Unos za brisanje po mejlu: svaki neprazan red je jedno polje za mejl
+// (zarez unutar reda se ne deli). Bez duplikata.
+export function parseEmailLines(text: string): string[] {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const raw of (text ?? "").split(/\r?\n/)) {
+    const line = raw.trim();
+    const key = emailFieldKey(line);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    lines.push(line);
+  }
+  return lines;
 }
 
 export function emailDomain(email: string): string | null {

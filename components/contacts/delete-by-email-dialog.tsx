@@ -27,7 +27,7 @@ import {
 } from "@/lib/actions/contact-tools";
 import {
   MAX_EMAILS_PER_LOOKUP,
-  extractEmails,
+  parseEmailLines,
 } from "@/lib/contacts/email-tools";
 import { Trash2Icon } from "lucide-react";
 import Link from "next/link";
@@ -52,16 +52,16 @@ export function DeleteByEmailDialog({
   const [progress, setProgress] = useState<Progress | null>(null);
   const [isSearching, startSearch] = useTransition();
 
-  const emails = useMemo(() => extractEmails(text), [text]);
+  const emails = useMemo(() => parseEmailLines(text), [text]);
   const busy = isSearching || !!progress;
 
   const search = () => {
     if (emails.length === 0) {
-      toast.error("Nijedna mejl adresa nije prepoznata.");
+      toast.error("Unesi bar jednu adresu.");
       return;
     }
     if (emails.length > MAX_EMAILS_PER_LOOKUP) {
-      toast.error(`Najviše ${MAX_EMAILS_PER_LOOKUP} adresa odjednom.`);
+      toast.error(`Najviše ${MAX_EMAILS_PER_LOOKUP} redova odjednom.`);
       return;
     }
     startSearch(async () => {
@@ -100,9 +100,10 @@ export function DeleteByEmailDialog({
         <DialogHeader>
           <DialogTitle>Brisanje kontakata po mejl adresi</DialogTitle>
           <DialogDescription>
-            Nalepi adrese — svaku u novom redu ili odvojene zarezom. Može i ceo
-            tekst (npr. izveštaj o neisporučenim mejlovima ili kolona iz CSV-a):
-            adrese se same izdvoje. Briše se svaki kontakt čiji se mejl poklapa.
+            Jedan red = jedan kontakt. Briše se kontakt čije se polje za mejl
+            poklapa sa redom u celosti (razmaci i velika slova nisu bitni). Red
+            „ana@firma.rs, marko@firma.rs” briše samo kontakt koji ima baš te
+            dve adrese u polju — ne i kontakte sa samo jednom od njih.
           </DialogDescription>
         </DialogHeader>
 
@@ -121,7 +122,7 @@ export function DeleteByEmailDialog({
               className="max-h-64 min-h-32 font-mono text-xs"
             />
             <p className="text-xs text-muted-foreground tabular-nums">
-              Prepoznato adresa: {emails.length}
+              Unetih redova: {emails.length}
             </p>
           </div>
 
@@ -137,7 +138,7 @@ export function DeleteByEmailDialog({
                   "Nijedan kontakt nema neku od ovih adresa."
                 )}
                 {lookup.notFound.length > 0 &&
-                  ` Adresa bez kontakta: ${lookup.notFound.length}.`}
+                  ` Redova bez kontakta: ${lookup.notFound.length}.`}
               </p>
 
               {matchCount > 0 && (
@@ -166,10 +167,10 @@ export function DeleteByEmailDialog({
               {lookup.notFound.length > 0 && (
                 <details className="text-sm">
                   <summary className="cursor-pointer text-muted-foreground">
-                    Adrese koje nisu pronađene ({lookup.notFound.length})
+                    Redovi koji nisu pronađeni ({lookup.notFound.length})
                   </summary>
-                  <p className="mt-2 max-h-40 overflow-y-auto rounded-md border p-2 font-mono text-xs break-all">
-                    {lookup.notFound.join(", ")}
+                  <p className="mt-2 max-h-40 overflow-y-auto rounded-md border p-2 font-mono text-xs break-all whitespace-pre-line">
+                    {lookup.notFound.join("\n")}
                   </p>
                 </details>
               )}
