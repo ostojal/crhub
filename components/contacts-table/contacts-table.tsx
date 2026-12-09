@@ -16,6 +16,7 @@ import {
   ContactFormDialog,
 } from "@/components/contacts/contact-form-dialog";
 import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
+import { ContactToolsMenu } from "@/components/contacts/contact-tools-menu";
 import { ImportContactsDialog } from "@/components/contacts/import-contacts-dialog";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import {
@@ -50,7 +51,6 @@ import {
   NotebookTextIcon,
   PencilIcon,
   PlusIcon,
-  UploadIcon,
   XIcon,
 } from "lucide-react";
 import Link from "next/link";
@@ -611,12 +611,7 @@ export function ContactsTable({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        {isAdmin && (
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <UploadIcon data-icon="inline-start" />
-            Uvezi CSV
-          </Button>
-        )}
+        {isAdmin && <ContactToolsMenu onImport={() => setImportOpen(true)} />}
 
         {isAdmin && (
           <Button

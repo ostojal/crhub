@@ -14,6 +14,7 @@ import {
   CONTACT_IMPORT_CHUNK,
   type ContactImportRow,
 } from "@/lib/contacts/import-fields";
+import { DELETE_CHUNK } from "@/lib/contacts/email-tools";
 import { parseGender } from "@/lib/email/salutation";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { cleanText, isId, isOneOf, normalizeEmail } from "@/lib/validate";
@@ -479,6 +480,32 @@ export async function deleteContact(contactId: number): Promise<ActionResult> {
 
 const MAX_BULK = 25;
 
+// Prvo deca (nema kaskadnog brisanja u šemi), pa sami kontakti. Kontakti su
+// zajednički, pa nestaju sa svih projekata odjednom.
+async function removeContacts(contactIds: number[]): Promise<boolean> {
+  const supabase = createClient();
+
+  for (const table of [
+    "interactions",
+    "assignments",
+    "contact_status",
+  ] as const) {
+    const { error } = await supabase
+      .from(table)
+      .delete()
+      .in("contact_id", contactIds);
+
+    if (error) return false;
+  }
+
+  const { error } = await supabase
+    .from("contacts")
+    .delete()
+    .in("id", contactIds);
+
+  return !error;
+}
+
 export async function deleteContacts(
   contactIds: number[],
 ): Promise<ActionResult> {
@@ -494,31 +521,38 @@ export async function deleteContacts(
     return { ok: false, error: "Neispravan izbor kontakata." };
   }
 
-  const supabase = createClient();
-
-  // Prvo deca (nema kaskadnog brisanja u šemi), pa sami kontakti
-  for (const table of [
-    "interactions",
-    "assignments",
-    "contact_status",
-  ] as const) {
-    const { error } = await supabase
-      .from(table)
-      .delete()
-      .in("contact_id", contactIds);
-
-    if (error) return { ok: false, error: "Greška pri brisanju kontakata." };
+  if (!(await removeContacts(contactIds))) {
+    return { ok: false, error: "Greška pri brisanju kontakata." };
   }
-
-  const { error } = await supabase
-    .from("contacts")
-    .delete()
-    .in("id", contactIds);
-
-  if (error) return { ok: false, error: "Greška pri brisanju kontakata." };
 
   revalidateContactPaths();
   return { ok: true, message: `Obrisano kontakata: ${contactIds.length}.` };
+}
+
+// Masovno brisanje iz alata (po mejl adresama, provera domena). Pretraživač
+// šalje id-jeve u delovima od najviše DELETE_CHUNK.
+
+export async function deleteContactsChunk(
+  contactIds: number[],
+): Promise<ActionResult> {
+  const me = await checkRole("admin");
+  if (!me) return { ok: false, error: NO_PERMISSION };
+
+  if (
+    !Array.isArray(contactIds) ||
+    contactIds.length === 0 ||
+    contactIds.length > DELETE_CHUNK ||
+    !contactIds.every(isId)
+  ) {
+    return { ok: false, error: "Neispravan izbor kontakata." };
+  }
+
+  if (!(await removeContacts(contactIds))) {
+    return { ok: false, error: "Greška pri brisanju kontakata." };
+  }
+
+  revalidateContactPaths();
+  return { ok: true };
 }
 
 // Menja status jednog ili više kontakata. `interestTag === undefined` znači
