@@ -42,7 +42,7 @@ import {
 type Client = SupabaseClient<Database>;
 
 // Dnevni limit naloga se broji po beogradskom kalendarskom danu
-const ACCOUNT_LIMIT_TZ = "Europe/Belgrade";
+export const ACCOUNT_LIMIT_TZ = "Europe/Belgrade";
 
 // Lead koji je preuzet za slanje se zaključava ovoliko — ako proces pukne,
 // lead se posle toga ponovo nudi

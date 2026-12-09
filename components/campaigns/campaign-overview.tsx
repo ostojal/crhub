@@ -13,8 +13,10 @@ import {
   LEAD_STATUS_LABELS,
   LEAD_STATUSES,
 } from "@/lib/campaigns/constants";
+import type { CampaignForecast } from "@/lib/campaigns/forecast";
 import type { InboxKind, LeadStatus } from "@/lib/database.types";
 import { formatDistanceToNow } from "date-fns";
+import { cn } from "@/lib/utils";
 import Link from "next/link";
 
 type EmailStat = {
@@ -56,10 +58,112 @@ function rate(part: number, whole: number): string {
 
 const VARIANT_LETTERS = "ABCDE";
 
+// "za 3 min", "danas u 14:35", "sutra u 09:00", "pon 15.12. u 09:00" — u
+// vremenskoj zoni kampanje
+function describeSendTime(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  const minutes = Math.round((at.getTime() - Date.now()) / 60_000);
+  if (minutes <= 1) return "za manje od minuta";
+  if (minutes < 60) return `za ${minutes} min`;
+
+  const dayOf = (date: Date) => date.toLocaleDateString("en-CA", { timeZone });
+  const time = at.toLocaleTimeString("sr-RS", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  if (dayOf(at) === dayOf(new Date())) return `danas u ${time}`;
+  if (dayOf(at) === dayOf(new Date(Date.now() + 86_400_000))) {
+    return `sutra u ${time}`;
+  }
+  const date = at.toLocaleDateString("sr-RS", {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "numeric",
+  });
+  return `${date} u ${time}`;
+}
+
+function NextEmailsCard({
+  forecast,
+  timeZone,
+}: {
+  forecast: CampaignForecast;
+  timeZone: string;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Sledeći mejlovi</CardTitle>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        {forecast.items.length > 0 && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Kada</TableHead>
+                <TableHead>Kome</TableHead>
+                <TableHead>Korak</TableHead>
+                <TableHead>Sa adrese</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {forecast.items.map((item, index) => (
+                <TableRow key={item.leadId}>
+                  <TableCell
+                    className={cn(
+                      "whitespace-nowrap",
+                      index === 0 && "font-medium",
+                    )}
+                  >
+                    {describeSendTime(item.at, timeZone)}
+                  </TableCell>
+                  <TableCell className="max-w-64">
+                    {item.name && (
+                      <span className="block truncate">{item.name}</span>
+                    )}
+                    <span
+                      className={cn(
+                        "block truncate",
+                        item.name && "text-xs text-muted-foreground",
+                      )}
+                    >
+                      {item.email}
+                    </span>
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {item.step === 1
+                      ? "Prvi mejl"
+                      : `Follow up ${item.step - 1}`}
+                  </TableCell>
+                  <TableCell className="max-w-64 truncate">
+                    {item.accountEmail}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {forecast.note && (
+          <p className="text-sm text-muted-foreground">{forecast.note}</p>
+        )}
+        {forecast.items.length > 0 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Okvirno — razmak između mejlova je nasumičan, a nalozi koje dele
+            druge kampanje mogu da pomere redosled.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CampaignOverview({
   timeZone,
   trackOpens,
   trackClicks,
+  forecast,
   totalLeads,
   contactedLeads,
   repliedLeads,
@@ -73,6 +177,7 @@ export function CampaignOverview({
   timeZone: string;
   trackOpens: boolean;
   trackClicks: boolean;
+  forecast: CampaignForecast;
   totalLeads: number;
   contactedLeads: number;
   repliedLeads: number;
@@ -178,6 +283,8 @@ export function CampaignOverview({
           </Card>
         ))}
       </div>
+
+      <NextEmailsCard forecast={forecast} timeZone={timeZone} />
 
       <Card>
         <CardHeader>

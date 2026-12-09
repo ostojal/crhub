@@ -12,9 +12,10 @@ import {
 } from "@/lib/constants";
 import { LEAD_STATUSES } from "@/lib/campaigns/constants";
 import { canReadInbox, effectiveDailyLimit } from "@/lib/campaigns/accounts";
+import { forecastCampaign } from "@/lib/campaigns/forecast";
 import { nextWindowStart } from "@/lib/campaigns/time";
 import { requireRole } from "@/lib/dal";
-import type { LeadStatus } from "@/lib/database.types";
+import type { CampaignRow, LeadStatus } from "@/lib/database.types";
 import { restoreInlineImages } from "@/lib/email/stored-images";
 import { requireActiveProject } from "@/lib/projects";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -132,14 +133,7 @@ export default async function CampaignPage({
         ))}
       </nav>
 
-      {tab === "pregled" && (
-        <OverviewTab
-          campaignId={campaign.id}
-          trackOpens={campaign.track_opens}
-          trackClicks={campaign.track_clicks}
-          timeZone={campaign.timezone}
-        />
-      )}
+      {tab === "pregled" && <OverviewTab campaign={campaign} />}
       {tab === "sekvenca" && <SequenceTab campaignId={campaign.id} />}
       {tab === "leadovi" && (
         <LeadsTab
@@ -154,26 +148,19 @@ export default async function CampaignPage({
   );
 }
 
-async function OverviewTab({
-  campaignId,
-  trackOpens,
-  trackClicks,
-  timeZone,
-}: {
-  campaignId: number;
-  trackOpens: boolean;
-  trackClicks: boolean;
-  timeZone: string;
-}) {
+async function OverviewTab({ campaign }: { campaign: CampaignRow }) {
   const supabase = createClient();
+  const campaignId = campaign.id;
 
   const [
+    forecast,
     leads,
     emails,
     { data: steps },
     { data: replies },
     { data: accounts },
   ] = await Promise.all([
+    forecastCampaign(supabase, campaign),
     fetchAll((from, to) =>
       supabase
         .from("campaign_leads")
@@ -229,9 +216,10 @@ async function OverviewTab({
 
   return (
     <CampaignOverview
-      timeZone={timeZone}
-      trackOpens={trackOpens}
-      trackClicks={trackClicks}
+      timeZone={campaign.timezone}
+      trackOpens={campaign.track_opens}
+      trackClicks={campaign.track_clicks}
+      forecast={forecast}
       totalLeads={totalLeads}
       contactedLeads={contactedLeads}
       repliedLeads={repliedLeads}
