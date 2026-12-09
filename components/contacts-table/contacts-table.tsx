@@ -36,14 +36,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   COMMUNICATION_STATUSES,
   NO_CATEGORY_LABEL,
   type ContactCategory,
@@ -54,10 +46,12 @@ import { format } from "date-fns";
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
+  FilterIcon,
   NotebookTextIcon,
   PencilIcon,
   PlusIcon,
   UploadIcon,
+  XIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -68,6 +62,13 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { SearchInput } from "../ui/search-input";
@@ -91,7 +92,7 @@ import {
 import { ContactActions, type ContactActionHandlers } from "./contact-actions";
 import { ContactBulkActions } from "./contact-bulk-actions";
 
-// Vrednost "svi" za padajuće filtere (Select ne prima praznu vrednost)
+// Vrednost "svi" u padajućim filterima (u URL-u = bez parametra)
 const ALL = "__all";
 
 type ContactsTableProps = {
@@ -411,55 +412,61 @@ export function ContactsTable({
     },
   });
 
+  // Filteri žive u URL-u; prazno = bez filtera
   const activeCategory = searchParams.get("category") ?? "";
+  const activeStatus = searchParams.get("status") ?? "";
+  const activeAssignee = searchParams.get("assignee") ?? "";
 
-  const setCategory = (value: string) => {
+  const setFilter = (
+    key: "category" | "status" | "assignee",
+    value: string,
+  ) => {
     const params = new URLSearchParams(searchParams);
 
-    if (value) params.set("category", value);
-    else params.delete("category");
-
-    params.delete("page");
-    router.push(`?${params.toString()}`);
-  };
-
-  const activeStatus = searchParams.get("status") ?? ALL;
-  const activeAssignee = searchParams.get("assignee") ?? ALL;
-
-  const setParam = (key: "status" | "assignee", value: string) => {
-    const params = new URLSearchParams(searchParams);
-
-    if (value === ALL) params.delete(key);
-    else params.set(key, value);
+    if (value && value !== ALL) params.set(key, value);
+    else params.delete(key);
 
     params.delete("page");
     setRowSelection({});
     router.push(`?${params.toString()}`);
   };
 
+  const clearFilters = () => {
+    const params = new URLSearchParams(searchParams);
+    for (const key of ["category", "status", "assignee"]) params.delete(key);
+    params.delete("page");
+    setRowSelection({});
+    router.push(`?${params.toString()}`);
+  };
+
+  const assigneeLabel = (value: string) => {
+    if (value === "none") return "Nedodeljeni";
+    if (value === "any") return "Dodeljeni bilo kome";
+    const user = assignees.find((a) => String(a.id) === value);
+    return user?.full_name ?? user?.email ?? `Korisnik #${value}`;
+  };
+
+  // Aktivni filteri se vide kao oznake ispod pretrage, svaka sa ×
+  const activeFilters = [
+    activeCategory && {
+      key: "category" as const,
+      label: `Kategorija: ${
+        categoryFilters.find((f) => f.value === activeCategory)?.label ??
+        activeCategory
+      }`,
+    },
+    activeStatus && {
+      key: "status" as const,
+      label: `Status: ${activeStatus}`,
+    },
+    activeAssignee && {
+      key: "assignee" as const,
+      label: `Dodeljeno: ${assigneeLabel(activeAssignee)}`,
+    },
+  ].filter((f) => !!f);
+
   return (
     <div className="space-y-1 overflow-hidden">
-      <div className="mb-3 flex flex-wrap gap-1.5">
-        {categoryFilters.map((filter) => (
-          <Button
-            key={filter.value || "all"}
-            size="sm"
-            variant={activeCategory === filter.value ? "default" : "outline"}
-            onClick={() => setCategory(filter.value)}
-          >
-            {filter.label}
-          </Button>
-        ))}
-        {isAdmin && (
-          <Button size="sm" variant="ghost" asChild>
-            <Link href="/admin/kategorije">
-              <PencilIcon data-icon="inline-start" />
-              Kategorije
-            </Link>
-          </Button>
-        )}
-      </div>
-
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           inputRef={searchInputRef}
@@ -471,42 +478,111 @@ export function ContactsTable({
           className="max-w-sm"
         />
 
-        <Select
-          value={activeStatus}
-          onValueChange={(value) => setParam("status", value)}
-        >
-          <SelectTrigger className="w-44" aria-label="Filter po statusu">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Svi statusi</SelectItem>
-            {COMMUNICATION_STATUSES.map((status) => (
-              <SelectItem key={status} value={status}>
-                {status}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant={activeFilters.length ? "secondary" : "outline"}
+              size={activeFilters.length ? "default" : "icon"}
+              aria-label="Filteri"
+              title="Filteri"
+            >
+              <FilterIcon />
+              {activeFilters.length > 0 && (
+                <span className="tabular-nums">{activeFilters.length}</span>
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Kategorija</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  value={activeCategory || ALL}
+                  onValueChange={(v) => setFilter("category", v)}
+                >
+                  {categoryFilters.map((filter) => (
+                    <DropdownMenuRadioItem
+                      key={filter.value || ALL}
+                      value={filter.value || ALL}
+                    >
+                      {filter.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
 
-        <Select
-          value={activeAssignee}
-          onValueChange={(value) => setParam("assignee", value)}
-        >
-          <SelectTrigger className="w-44" aria-label="Filter po dodeli">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Dodeljeno: svi</SelectItem>
-            <SelectItem value="none">Nedodeljeni</SelectItem>
-            <SelectItem value="any">Dodeljeni bilo kome</SelectItem>
-            {assignees.length > 0 && <SelectSeparator />}
-            {assignees.map((user) => (
-              <SelectItem key={user.id} value={String(user.id)}>
-                {user.full_name ?? user.email ?? `Korisnik #${user.id}`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Status</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuRadioGroup
+                  value={activeStatus || ALL}
+                  onValueChange={(v) => setFilter("status", v)}
+                >
+                  <DropdownMenuRadioItem value={ALL}>
+                    Svi statusi
+                  </DropdownMenuRadioItem>
+                  {COMMUNICATION_STATUSES.map((status) => (
+                    <DropdownMenuRadioItem key={status} value={status}>
+                      {status}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Dodeljeno</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                <DropdownMenuRadioGroup
+                  value={activeAssignee || ALL}
+                  onValueChange={(v) => setFilter("assignee", v)}
+                >
+                  <DropdownMenuRadioItem value={ALL}>Svi</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="none">
+                    Nedodeljeni
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="any">
+                    Dodeljeni bilo kome
+                  </DropdownMenuRadioItem>
+                  {assignees.length > 0 && <DropdownMenuSeparator />}
+                  {assignees.map((user) => (
+                    <DropdownMenuRadioItem
+                      key={user.id}
+                      value={String(user.id)}
+                    >
+                      {user.full_name ?? user.email ?? `Korisnik #${user.id}`}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+
+            {activeFilters.length > 0 && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={clearFilters}>
+                  <XIcon />
+                  Poništi filtere
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {isAdmin && (
+          <Button
+            size="icon"
+            variant="ghost"
+            asChild
+            aria-label="Uredi kategorije"
+            title="Uredi kategorije"
+          >
+            <Link href="/admin/kategorije">
+              <PencilIcon />
+            </Link>
+          </Button>
+        )}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -552,6 +628,23 @@ export function ContactsTable({
           </Button>
         )}
       </div>
+
+      {activeFilters.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {activeFilters.map((filter) => (
+            <Button
+              key={filter.key}
+              size="xs"
+              variant="secondary"
+              onClick={() => setFilter(filter.key, "")}
+              aria-label={`Ukloni filter ${filter.label}`}
+            >
+              {filter.label}
+              <XIcon data-icon="inline-end" />
+            </Button>
+          ))}
+        </div>
+      )}
 
       <div className="mt-2 flex min-h-8 flex-wrap items-end justify-between gap-2">
         <p className="text-end text-sm text-muted-foreground">
