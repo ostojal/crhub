@@ -5,13 +5,10 @@ import { LeadsSection } from "@/components/campaigns/leads-section";
 import { SequenceEditor } from "@/components/campaigns/sequence-editor";
 import { CampaignStatusBadge } from "@/components/campaigns/status-badges";
 import { LinkPending } from "@/components/link-pending";
-import {
-  CONTACT_CATEGORIES,
-  CONTACT_CATEGORY_LABELS,
-  COMMUNICATION_STATUSES,
-} from "@/lib/constants";
+import { COMMUNICATION_STATUSES } from "@/lib/constants";
 import { LEAD_STATUSES } from "@/lib/campaigns/constants";
 import { canReadInbox, effectiveDailyLimit } from "@/lib/campaigns/accounts";
+import { getContactCategories } from "@/lib/categories";
 import { forecastCampaign } from "@/lib/campaigns/forecast";
 import { nextWindowStart } from "@/lib/campaigns/time";
 import { requireRole } from "@/lib/dal";
@@ -418,9 +415,9 @@ async function LeadsTab({
       pageSize={LEADS_PAGE_SIZE}
       statusFilter={statusFilter}
       search={search}
-      categories={CONTACT_CATEGORIES.map((c) => ({
-        value: c,
-        label: CONTACT_CATEGORY_LABELS[c],
+      categories={(await getContactCategories()).map((c) => ({
+        value: c.value,
+        label: c.label,
       }))}
       contactStatuses={[...COMMUNICATION_STATUSES]}
     />

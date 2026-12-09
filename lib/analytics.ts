@@ -2,8 +2,6 @@ import "server-only";
 
 import {
   COMMUNICATION_STATUSES,
-  CONTACT_CATEGORIES,
-  CONTACT_CATEGORY_LABELS,
   CONTACT_TYPES,
   INTERACTION_TYPE_LABELS,
   INTERACTION_TYPES,
@@ -11,6 +9,7 @@ import {
   NOT_NOTE_FILTER,
   NO_CATEGORY_LABEL,
 } from "@/lib/constants";
+import { categoryLabel, getContactCategories } from "@/lib/categories";
 import { getContactStatuses } from "@/lib/contact-status";
 import { createClient } from "@/lib/supabase/server";
 import { isOneOf } from "@/lib/validate";
@@ -74,7 +73,10 @@ export async function getContactedByCategory(
 
   if (userId !== undefined) query.eq("user_id", userId);
 
-  const { data } = await query;
+  const [{ data }, categories] = await Promise.all([
+    query,
+    getContactCategories(),
+  ]);
 
   const counts = new Map<string, number>();
   const seen = new Set<number>();
@@ -83,18 +85,15 @@ export async function getContactedByCategory(
     seen.add(row.contact_id);
 
     const category = row.contacts?.category;
-    const label =
-      category && isOneOf(category, CONTACT_CATEGORIES)
-        ? CONTACT_CATEGORY_LABELS[category]
-        : NO_CATEGORY_LABEL;
+    const label = categoryLabel(categories, category) ?? NO_CATEGORY_LABEL;
 
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
 
   // Fiksan redosled kategorija, "bez kategorije" na kraju i samo ako postoji
-  const items: CountItem[] = CONTACT_CATEGORIES.map((category) => ({
-    label: CONTACT_CATEGORY_LABELS[category],
-    count: counts.get(CONTACT_CATEGORY_LABELS[category]) ?? 0,
+  const items: CountItem[] = categories.map((category) => ({
+    label: category.label,
+    count: counts.get(category.label) ?? 0,
   }));
 
   const uncategorized = counts.get(NO_CATEGORY_LABEL) ?? 0;

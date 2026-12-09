@@ -6,6 +6,7 @@ import {
   ContactFormDialog,
 } from "@/components/contacts/contact-form-dialog";
 import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
+import type { ContactCategory } from "@/lib/constants";
 import { PencilIcon, TagIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -15,8 +16,10 @@ export function ContactAdminActions({
   currentStatus,
   currentTag,
   canEditContact,
+  categories,
 }: {
   contact: ContactEditable;
+  categories: ContactCategory[];
   contactName: string;
   currentStatus: string | null;
   currentTag: string | null;
@@ -41,7 +44,11 @@ export function ContactAdminActions({
       </div>
 
       {dialog === "edit" && canEditContact && (
-        <ContactFormDialog contact={contact} onClose={() => setDialog(null)} />
+        <ContactFormDialog
+          contact={contact}
+          categories={categories}
+          onClose={() => setDialog(null)}
+        />
       )}
 
       {dialog === "status" && (

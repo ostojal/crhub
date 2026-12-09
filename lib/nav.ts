@@ -60,6 +60,12 @@ export const NAV_LINKS: Record<Role, NavLink[]> = {
       description: "Odvojeni projekti i njihova istorija",
       group: "settings",
     },
+    {
+      href: "/admin/kategorije",
+      label: "Kategorije",
+      description: "Kategorije kontakata i njihove boje",
+      group: "settings",
+    },
   ],
   editor: [
     {

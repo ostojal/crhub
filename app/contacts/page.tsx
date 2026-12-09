@@ -3,7 +3,8 @@ import type {
   ContactRow,
 } from "@/components/contacts-table/columns";
 import { ContactsTable } from "@/components/contacts-table/contacts-table";
-import { CONTACT_CATEGORIES } from "@/lib/constants";
+import { getContactCategories } from "@/lib/categories";
+import { COMMUNICATION_STATUSES } from "@/lib/constants";
 import { applyFilter, createSearchFilter } from "@/lib/create-search-filter";
 import { requireRole } from "@/lib/dal";
 import { getPendingEmailContactIds } from "@/lib/email/status";
@@ -27,32 +28,84 @@ export default async function ContactsPage({
     sort?: string;
     q?: string;
     category?: string;
+    status?: string;
+    assignee?: string;
   }>;
 }) {
   const me = await requireRole("admin", "editor");
   const project = await requireActiveProject();
 
-  const { page, sort, q, category } = await searchParams;
+  const { page, sort, q, category, status, assignee } = await searchParams;
 
   const supabase = createClient();
+  const categories = await getContactCategories();
 
-  const query = supabase.from("contacts").select(CONTACT_SELECT);
+  // Filteri po statusu i dodeli rade preko dodatnih, filtriranih ugnežđenih
+  // upita (alias sf/af) — prikazani status i dodela ostaju netaknuti.
+  // "Nije kontaktiran" = kontakt nema nijedan status osim tog na projektu
+  // (ni red u contact_status), pa se traži odsustvo ostalih statusa.
+  const statusFilter =
+    status && isOneOf(status, COMMUNICATION_STATUSES) ? status : null;
+  const assigneeId = Number(assignee);
+  const assigneeFilter =
+    assignee === "none" || assignee === "any"
+      ? assignee
+      : Number.isInteger(assigneeId) && assigneeId > 0
+        ? assigneeId
+        : null;
+
+  const embeds = [
+    statusFilter === "Nije kontaktiran"
+      ? "sf:contact_status(id)"
+      : statusFilter
+        ? "sf:contact_status!inner(id)"
+        : null,
+    assigneeFilter === "none"
+      ? "af:assignments(id)"
+      : assigneeFilter !== null
+        ? "af:assignments!inner(id)"
+        : null,
+  ].filter(Boolean);
+  const extra = embeds.length ? `, ${embeds.join(", ")}` : "";
+
+  const query = supabase.from("contacts").select(`${CONTACT_SELECT}${extra}`);
 
   // Kontakti su zajednički, ali dodela i status pripadaju projektu — bez
   // ovih filtera bi se u GreenTour-u video rad na DigiHack-u
   query.eq("assignments.project_id", project.id);
   query.eq("contact_status.project_id", project.id);
 
-  const countQuery = supabase.from("contacts").select("id", {
+  const countQuery = supabase.from("contacts").select(`id${extra}`, {
     count: "exact",
     head: true,
   });
+
+  for (const builder of [query, countQuery]) {
+    if (statusFilter === "Nije kontaktiran") {
+      builder
+        .eq("sf.project_id", project.id)
+        .neq("sf.communication_status", "Nije kontaktiran")
+        .is("sf", null);
+    } else if (statusFilter) {
+      builder
+        .eq("sf.project_id", project.id)
+        .eq("sf.communication_status", statusFilter);
+    }
+
+    if (assigneeFilter !== null) {
+      builder.eq("af.project_id", project.id);
+      if (assigneeFilter === "none") builder.is("af", null);
+      else if (typeof assigneeFilter === "number") {
+        builder.eq("af.user_id", assigneeFilter);
+      }
+    }
+  }
 
   // "bez" su kontakti bez kategorije; nepoznata vrednost se ignoriše
   if (category === "bez") {
     query.is("category", null);
     countQuery.is("category", null);
-  } else if (category && isOneOf(category, CONTACT_CATEGORIES)) {
+  } else if (category && categories.some((c) => c.value === category)) {
     query.eq("category", category);
     countQuery.eq("category", category);
   }
@@ -150,6 +203,7 @@ export default async function ContactsPage({
         viewer={me.role as "admin" | "editor"}
         assignees={(assignees ?? []) as AssigneeOption[]}
         campaigns={campaigns ?? []}
+        categories={categories}
       />
     </div>
   );

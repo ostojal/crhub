@@ -16,6 +16,7 @@ import {
   ContactFormDialog,
 } from "@/components/contacts/contact-form-dialog";
 import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
+import { ImportContactsDialog } from "@/components/contacts/import-contacts-dialog";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import {
   type LogContact,
@@ -35,19 +36,28 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  CONTACT_CATEGORIES,
-  CONTACT_CATEGORY_LABELS,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  COMMUNICATION_STATUSES,
   NO_CATEGORY_LABEL,
+  type ContactCategory,
   type Role,
 } from "@/lib/constants";
 import { formatPhoneNumber } from "@/lib/format";
-import { isOneOf } from "@/lib/validate";
 import { format } from "date-fns";
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
   NotebookTextIcon,
+  PencilIcon,
   PlusIcon,
+  UploadIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -81,15 +91,8 @@ import {
 import { ContactActions, type ContactActionHandlers } from "./contact-actions";
 import { ContactBulkActions } from "./contact-bulk-actions";
 
-// Prazna vrednost = svi kontakti; "bez" = kontakti bez kategorije
-const CATEGORY_FILTERS = [
-  { value: "", label: "Svi" },
-  ...CONTACT_CATEGORIES.map((value) => ({
-    value,
-    label: CONTACT_CATEGORY_LABELS[value],
-  })),
-  { value: "bez", label: NO_CATEGORY_LABEL },
-];
+// Vrednost "svi" za padajuće filtere (Select ne prima praznu vrednost)
+const ALL = "__all";
 
 type ContactsTableProps = {
   contacts: ContactRow[];
@@ -97,6 +100,7 @@ type ContactsTableProps = {
   viewer: Extract<Role, "admin" | "editor">;
   assignees: AssigneeOption[];
   campaigns: { id: number; name: string }[];
+  categories: ContactCategory[];
 };
 
 function toEditable(contact: ContactRow): ContactEditable {
@@ -123,18 +127,17 @@ function ContactMobileCard({
   row,
   viewer,
   handlers,
+  categories,
 }: {
   row: Row<ContactRow>;
   viewer: Extract<Role, "admin" | "editor">;
   handlers: ContactActionHandlers;
+  categories: ContactCategory[];
 }) {
   const contact = row.original;
   const assignee = getAssigneeName(contact);
   const status = contact.contact_status?.[0]?.communication_status;
-  const category =
-    contact.category && isOneOf(contact.category, CONTACT_CATEGORIES)
-      ? contact.category
-      : null;
+  const category = categories.find((c) => c.value === contact.category);
 
   return (
     <MobileCard className="space-y-2">
@@ -223,6 +226,7 @@ export function ContactsTable({
   viewer,
   assignees,
   campaigns,
+  categories,
 }: ContactsTableProps) {
   const router = useRouter();
   const isAdmin = viewer === "admin";
@@ -269,6 +273,7 @@ export function ContactsTable({
   const [statusTarget, setStatusTarget] = useState<ContactRow[] | null>(null);
   const [logTarget, setLogTarget] = useState<LogContact[] | null>(null);
   const [composeTarget, setComposeTarget] = useState<LogContact | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     setPaginationState((prev) => ({
@@ -302,9 +307,16 @@ export function ContactsTable({
   );
 
   const columns = useMemo(
-    () => buildContactColumns({ viewer, handlers }),
-    [viewer, handlers],
+    () => buildContactColumns({ viewer, handlers, categories }),
+    [viewer, handlers, categories],
   );
+
+  // Prazna vrednost = svi kontakti; "bez" = kontakti bez kategorije
+  const categoryFilters = [
+    { value: "", label: "Svi" },
+    ...categories.map((c) => ({ value: c.value, label: c.label })),
+    { value: "bez", label: NO_CATEGORY_LABEL },
+  ];
 
   const handlePaginationChange = (updater: Updater<PaginationState>) => {
     const newState =
@@ -411,10 +423,24 @@ export function ContactsTable({
     router.push(`?${params.toString()}`);
   };
 
+  const activeStatus = searchParams.get("status") ?? ALL;
+  const activeAssignee = searchParams.get("assignee") ?? ALL;
+
+  const setParam = (key: "status" | "assignee", value: string) => {
+    const params = new URLSearchParams(searchParams);
+
+    if (value === ALL) params.delete(key);
+    else params.set(key, value);
+
+    params.delete("page");
+    setRowSelection({});
+    router.push(`?${params.toString()}`);
+  };
+
   return (
     <div className="space-y-1 overflow-hidden">
       <div className="mb-3 flex flex-wrap gap-1.5">
-        {CATEGORY_FILTERS.map((filter) => (
+        {categoryFilters.map((filter) => (
           <Button
             key={filter.value || "all"}
             size="sm"
@@ -424,9 +450,17 @@ export function ContactsTable({
             {filter.label}
           </Button>
         ))}
+        {isAdmin && (
+          <Button size="sm" variant="ghost" asChild>
+            <Link href="/admin/kategorije">
+              <PencilIcon data-icon="inline-start" />
+              Kategorije
+            </Link>
+          </Button>
+        )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           inputRef={searchInputRef}
           value={searchValue}
@@ -436,6 +470,43 @@ export function ContactsTable({
           pending={isSearching || searchValue.trim() !== searchQuery}
           className="max-w-sm"
         />
+
+        <Select
+          value={activeStatus}
+          onValueChange={(value) => setParam("status", value)}
+        >
+          <SelectTrigger className="w-44" aria-label="Filter po statusu">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Svi statusi</SelectItem>
+            {COMMUNICATION_STATUSES.map((status) => (
+              <SelectItem key={status} value={status}>
+                {status}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={activeAssignee}
+          onValueChange={(value) => setParam("assignee", value)}
+        >
+          <SelectTrigger className="w-44" aria-label="Filter po dodeli">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Dodeljeno: svi</SelectItem>
+            <SelectItem value="none">Nedodeljeni</SelectItem>
+            <SelectItem value="any">Dodeljeni bilo kome</SelectItem>
+            {assignees.length > 0 && <SelectSeparator />}
+            {assignees.map((user) => (
+              <SelectItem key={user.id} value={String(user.id)}>
+                {user.full_name ?? user.email ?? `Korisnik #${user.id}`}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -463,6 +534,13 @@ export function ContactsTable({
               })}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {isAdmin && (
+          <Button variant="outline" onClick={() => setImportOpen(true)}>
+            <UploadIcon data-icon="inline-start" />
+            Uvezi CSV
+          </Button>
+        )}
 
         {isAdmin && (
           <Button
@@ -512,6 +590,7 @@ export function ContactsTable({
                 row={row}
                 viewer={viewer}
                 handlers={handlers}
+                categories={categories}
               />
             ))
         ) : (
@@ -643,7 +722,15 @@ export function ContactsTable({
           contact={
             formTarget.mode === "edit" ? toEditable(formTarget.contact) : null
           }
+          categories={categories}
           onClose={() => setFormTarget(null)}
+        />
+      )}
+
+      {importOpen && (
+        <ImportContactsDialog
+          categories={categories}
+          onClose={() => setImportOpen(false)}
         />
       )}
 

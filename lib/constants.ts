@@ -22,19 +22,50 @@ export const PENDING_ROLE_LABEL = "Na čekanju";
 export const SEND_WEEKDAYS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 
 // Kategorije partnera (db/contacts-categories.sql); NULL = bez kategorije
-export const CONTACT_CATEGORIES = [
-  "finansijski",
-  "naturalni",
-  "nagradni",
+// Kategorije kontakata se čuvaju u tabeli contact_categories i dodaju iz
+// aplikacije (lib/categories.ts). Ove tri su početne — koriste se i dok
+// db/contacts-categories.sql još nije pokrenut.
+export type ContactCategory = {
+  value: string;
+  label: string;
+  color: CategoryColor;
+};
+
+export const CATEGORY_COLORS = [
+  "violet",
+  "teal",
+  "orange",
+  "pink",
+  "indigo",
+  "lime",
+  "cyan",
+  "rose",
+  "yellow",
+  "slate",
 ] as const;
 
-export type ContactCategory = (typeof CONTACT_CATEGORIES)[number];
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
 
-export const CONTACT_CATEGORY_LABELS: Record<ContactCategory, string> = {
-  finansijski: "Finansijski",
-  naturalni: "Naturalni",
-  nagradni: "Nagradni",
+export const CATEGORY_COLOR_LABELS: Record<CategoryColor, string> = {
+  violet: "Ljubičasta",
+  teal: "Tirkizna",
+  orange: "Narandžasta",
+  pink: "Roze",
+  indigo: "Indigo",
+  lime: "Limeta",
+  cyan: "Svetloplava",
+  rose: "Crvenkasta",
+  yellow: "Žuta",
+  slate: "Siva",
 };
+
+export const DEFAULT_CONTACT_CATEGORIES: ContactCategory[] = [
+  { value: "finansijski", label: "Finansijski", color: "violet" },
+  { value: "naturalni", label: "Naturalni", color: "teal" },
+  { value: "nagradni", label: "Nagradni", color: "orange" },
+];
+
+export const MAX_CATEGORY_LABEL_CHARS = 40;
 
 export const NO_CATEGORY_LABEL = "Bez kategorije";
 

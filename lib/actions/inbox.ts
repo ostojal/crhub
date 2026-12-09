@@ -2,7 +2,7 @@
 
 import { sendFromAccount } from "@/lib/campaigns/accounts";
 import { INBOX_LABELS } from "@/lib/campaigns/constants";
-import { MAX_BODY_CHARS } from "@/lib/constants";
+import { COMMUNICATION_STATUSES, MAX_BODY_CHARS } from "@/lib/constants";
 import { setContactStatus } from "@/lib/contact-status";
 import { checkRole, type CurrentUser } from "@/lib/dal";
 import type { InboxLabel, InboxMessageRow } from "@/lib/database.types";
@@ -122,6 +122,40 @@ export async function setInboxLabel(
   revalidateInbox();
   revalidatePath("/contacts");
   return { ok: true, message: "Oznaka je sačuvana." };
+}
+
+// Status kontakta u CRM-u menja se direktno iz poruke. Ko vidi poruku (admin,
+// urednik ili korisnik kome je odgovoreno) sme i da upiše ishod razgovora.
+export async function setInboxContactStatus(
+  id: number,
+  status: string,
+): Promise<ActionResult> {
+  const loaded = await loadMessage(id);
+  if (!loaded.ok) return loaded;
+  const { me, message, supabase } = loaded;
+
+  if (!message.contact_id || !message.project_id) {
+    return { ok: false, error: "Poruka nije povezana sa kontaktom." };
+  }
+  if (!isOneOf(status, COMMUNICATION_STATUSES)) {
+    return { ok: false, error: "Nepoznat status." };
+  }
+
+  const saved = await setContactStatus(
+    supabase,
+    message.project_id,
+    message.contact_id,
+    { communication_status: status },
+    me.email,
+  );
+  if (!saved) return { ok: false, error: "Greška pri izmeni statusa." };
+
+  revalidateInbox();
+  revalidatePath("/");
+  revalidatePath("/contacts");
+  revalidatePath("/moji-kontakti");
+  revalidatePath(`/contacts/${message.contact_id}`);
+  return { ok: true, message: `Status kontakta: ${status}.` };
 }
 
 // Odgovor iz Unibox-a ide sa istog naloga i u istu nit

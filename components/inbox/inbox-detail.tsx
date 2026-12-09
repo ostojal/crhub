@@ -10,9 +10,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { StatusBadge } from "@/components/status-badge";
 import {
   markInboxRead,
   replyToInboxMessage,
+  setInboxContactStatus,
   setInboxLabel,
 } from "@/lib/actions/inbox";
 import {
@@ -20,7 +22,12 @@ import {
   INBOX_LABEL_LABELS,
   INBOX_LABELS,
 } from "@/lib/campaigns/constants";
-import type { InboxKind, InboxLabel } from "@/lib/database.types";
+import { COMMUNICATION_STATUSES } from "@/lib/constants";
+import type {
+  CommunicationStatus,
+  InboxKind,
+  InboxLabel,
+} from "@/lib/database.types";
 import { isEmptyHtml } from "@/lib/email/html";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
@@ -48,6 +55,8 @@ export type InboxDetailMessage = {
   contactId: number | null;
   contactName: string | null;
   company: string | null;
+  // Aktuelan status kontakta u CRM-u (null = još nije upisan)
+  contactStatus: CommunicationStatus | null;
   campaignId: number | null;
   campaignName: string | null;
   gmailUrl: string | null;
@@ -85,6 +94,13 @@ export function InboxDetail({
 }) {
   const router = useRouter();
   const [label, setLabel] = useState<InboxLabel | null>(message.label);
+  const [contactStatus, setContactStatus] = useState(message.contactStatus);
+
+  // Oznaka "Nije zainteresovan" na serveru menja i status — posle osvežavanja
+  // padajući meni mora da prikaže novu vrednost
+  useEffect(() => {
+    setContactStatus(message.contactStatus);
+  }, [message.contactStatus]);
   const [replying, setReplying] = useState(false);
   const [body, setBody] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -111,6 +127,22 @@ export function InboxDetail({
         router.refresh();
       } else {
         setLabel(message.label);
+        toast.error(result.error);
+      }
+    });
+  };
+
+  const changeContactStatus = (value: string) => {
+    const next = value as CommunicationStatus;
+    const previous = contactStatus;
+    setContactStatus(next);
+    startTransition(async () => {
+      const result = await setInboxContactStatus(message.id, next);
+      if (result.ok) {
+        toast.success(result.message ?? "Status je izmenjen.");
+        router.refresh();
+      } else {
+        setContactStatus(previous);
         toast.error(result.error);
       }
     });
@@ -217,6 +249,27 @@ export function InboxDetail({
                     .filter(Boolean)
                     .join(" · ") || "Otvori kontakt"}
                 </Link>
+              </dd>
+              <dt className="self-center text-muted-foreground">Status</dt>
+              <dd>
+                <Select
+                  value={contactStatus ?? "Nije kontaktiran"}
+                  onValueChange={changeContactStatus}
+                  disabled={isPending}
+                >
+                  <SelectTrigger size="sm" aria-label="Status kontakta">
+                    <SelectValue>
+                      <StatusBadge status={contactStatus} />
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {COMMUNICATION_STATUSES.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        <StatusBadge status={status} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </dd>
             </>
           )}

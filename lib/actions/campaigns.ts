@@ -20,7 +20,8 @@ import {
 } from "@/lib/campaigns/render";
 import { isValidTimeZone } from "@/lib/campaigns/time";
 import { parseGender } from "@/lib/email/salutation";
-import { CONTACT_CATEGORIES, COMMUNICATION_STATUSES } from "@/lib/constants";
+import { getContactCategories } from "@/lib/categories";
+import { COMMUNICATION_STATUSES } from "@/lib/constants";
 import { getContactStatuses } from "@/lib/contact-status";
 import { checkProjectRole, type CurrentUser } from "@/lib/dal";
 import type {
@@ -550,8 +551,9 @@ async function filterContacts(
   campaignId: number,
   filter: ContactFilter,
 ): Promise<{ id: number; email: string }[]> {
+  const categories = await getContactCategories();
   const category =
-    filter.category && isOneOf(filter.category, CONTACT_CATEGORIES)
+    filter.category && categories.some((c) => c.value === filter.category)
       ? filter.category
       : null;
 

@@ -3,9 +3,8 @@ import { CopyButton } from "@/components/copy-button";
 import { dashValue, SortableColumnHeader } from "@/components/data-table";
 import { StatusBadge } from "@/components/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { CONTACT_CATEGORIES, type Role } from "@/lib/constants";
+import type { ContactCategory, Role } from "@/lib/constants";
 import { formatPhoneNumber } from "@/lib/format";
-import { isOneOf } from "@/lib/validate";
 import { ColumnDef } from "@tanstack/react-table";
 import { format } from "date-fns";
 import { NotebookTextIcon } from "lucide-react";
@@ -68,11 +67,13 @@ export function contactName(contact: ContactRow): string {
 type BuildColumnsOptions = {
   viewer: Extract<Role, "admin" | "editor">;
   handlers: ContactActionHandlers;
+  categories: ContactCategory[];
 };
 
 export function buildContactColumns({
   viewer,
   handlers,
+  categories,
 }: BuildColumnsOptions): ColumnDef<ContactRow>[] {
   const select: ColumnDef<ContactRow> = {
     id: "select",
@@ -182,10 +183,11 @@ export function buildContactColumns({
       header: "Kategorija",
       cell: ({ getValue }) => {
         const value = getValue<string | null>();
-        if (!value || !isOneOf(value, CONTACT_CATEGORIES)) {
+        const category = categories.find((c) => c.value === value);
+        if (!category) {
           return <span className="text-muted-foreground">-</span>;
         }
-        return <CategoryBadge category={value} />;
+        return <CategoryBadge category={category} />;
       },
     },
     {

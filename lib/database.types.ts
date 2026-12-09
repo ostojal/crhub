@@ -88,6 +88,14 @@ export type EmailAccountRow = {
   updated_at: string;
 };
 
+export type ContactCategoryRow = {
+  value: string;
+  label: string;
+  color: string;
+  position: number;
+  created_at: string;
+};
+
 export type CampaignStatus = "draft" | "active" | "paused" | "completed";
 
 export type CampaignRow = {
@@ -787,6 +795,7 @@ export interface Database {
         ];
       };
       email_accounts: TableDef<EmailAccountRow, "email" | "provider">;
+      contact_categories: TableDef<ContactCategoryRow, "value" | "label">;
       campaigns: TableDef<
         CampaignRow,
         "project_id" | "name",

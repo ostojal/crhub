@@ -16,6 +16,7 @@ import {
 import { requireRole } from "@/lib/dal";
 import type { InboxLabel } from "@/lib/database.types";
 import { htmlToText } from "@/lib/email/html";
+import { getContactStatuses } from "@/lib/contact-status";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
@@ -427,6 +428,7 @@ async function loadDetail(
     { data: received },
     { data: contact },
     { data: account },
+    statuses,
   ] = await Promise.all([
     outgoing,
     incoming,
@@ -444,6 +446,11 @@ async function loadDetail(
           .eq("id", message.account_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    getContactStatuses(
+      supabase,
+      projectId,
+      message.contact_id ? [message.contact_id] : [],
+    ),
   ]);
 
   const thread: ThreadItem[] = [
@@ -510,6 +517,9 @@ async function loadDetail(
           null
         : null,
       company: contact?.company ?? null,
+      contactStatus: message.contact_id
+        ? (statuses.get(message.contact_id)?.communication_status ?? null)
+        : null,
       campaignId: message.campaign_id,
       campaignName: message.campaigns?.name ?? null,
       gmailUrl:

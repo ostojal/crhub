@@ -1,4 +1,5 @@
 import { ContactAdminActions } from "@/components/contacts/contact-admin-actions";
+import { getContactCategories } from "@/lib/categories";
 import { CopyButton } from "@/components/copy-button";
 import { ContactButtons } from "@/components/email/contact-buttons";
 import {
@@ -188,6 +189,7 @@ export default async function ContactDetailPage({
               currentStatus={status?.communication_status ?? null}
               currentTag={status?.interest_tag ?? null}
               canEditContact={me.role === "admin"}
+              categories={await getContactCategories()}
             />
           )}
           <ContactButtons

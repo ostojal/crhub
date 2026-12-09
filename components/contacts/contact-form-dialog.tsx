@@ -25,16 +25,13 @@ import {
   createContact,
   updateContact,
 } from "@/lib/actions/contacts";
-import {
-  CONTACT_CATEGORIES,
-  CONTACT_CATEGORY_LABELS,
-  NO_CATEGORY_LABEL,
-} from "@/lib/constants";
+import { NO_CATEGORY_LABEL, type ContactCategory } from "@/lib/constants";
 import {
   fullSalutation,
   vocativeOf,
   type Gender,
 } from "@/lib/email/salutation";
+import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -76,9 +73,11 @@ const FIELDS: {
 // Renderuje se uslovno (kad je otvoren); contact=null znači novi kontakt
 export function ContactFormDialog({
   contact,
+  categories,
   onClose,
 }: {
   contact: ContactEditable | null;
+  categories: ContactCategory[];
   onClose: () => void;
 }) {
   const [category, setCategory] = useState(contact?.category || NO_CATEGORY);
@@ -219,13 +218,20 @@ export function ContactFormDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={NO_CATEGORY}>{NO_CATEGORY_LABEL}</SelectItem>
-                {CONTACT_CATEGORIES.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {CONTACT_CATEGORY_LABELS[value]}
+                {categories.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              Nova kategorija se dodaje u{" "}
+              <Link href="/admin/kategorije" className="underline">
+                Podešavanja → Kategorije
+              </Link>
+              .
+            </p>
           </div>
 
           <div className="space-y-2">
