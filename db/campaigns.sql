@@ -211,9 +211,17 @@ create index if not exists emails_gmail_thread_idx
 
 -- Isti korak se istom leadu ne sme poslati dvaput (ni kad se dva cron
 -- poziva preklope)
-create unique index if not exists emails_lead_step_key
-  on public.emails (campaign_lead_id, campaign_step)
-  where campaign_lead_id is not null and status in ('sending', 'sent');
+-- (db/2026-12-2-unapredjenja.sql ga zamenjuje indeksom po krugu niza, pa se
+-- posle nje ovde više ne pravi)
+do $$
+begin
+  if to_regclass('public.emails_lead_round_step_key') is null then
+    create unique index if not exists emails_lead_step_key
+      on public.emails (campaign_lead_id, campaign_step)
+      where campaign_lead_id is not null and status in ('sending', 'sent');
+  end if;
+end
+$$;
 
 -- ============================================================
 -- 4) Primljeni odgovori (Unibox)
