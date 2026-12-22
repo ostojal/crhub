@@ -1,5 +1,6 @@
 "use client";
 
+import { LaunchDialog } from "@/components/campaigns/launch-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,7 +22,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 export function CampaignActions({
@@ -33,12 +34,14 @@ export function CampaignActions({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [launching, setLaunching] = useState(false);
 
   const changeStatus = (next: "active" | "paused") => {
     startTransition(async () => {
       const result = await setCampaignStatus(id, next);
       if (result.ok) {
         toast.success(result.message);
+        setLaunching(false);
         router.refresh();
       } else {
         toast.error(result.error, { duration: 10_000 });
@@ -89,10 +92,20 @@ export function CampaignActions({
           Pauziraj
         </Button>
       ) : (
-        <Button disabled={isPending} onClick={() => changeStatus("active")}>
+        <Button disabled={isPending} onClick={() => setLaunching(true)}>
           <PlayIcon data-icon="inline-start" />
           {status === "draft" ? "Pokreni kampanju" : "Nastavi"}
         </Button>
+      )}
+
+      {launching && (
+        <LaunchDialog
+          campaignId={id}
+          isResume={status !== "draft"}
+          isLaunching={isPending}
+          onLaunch={() => changeStatus("active")}
+          onClose={() => setLaunching(false)}
+        />
       )}
 
       <DropdownMenu>

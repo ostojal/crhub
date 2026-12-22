@@ -21,6 +21,7 @@ import {
   parseWindowTime,
   WEEKDAY_LABELS,
 } from "@/lib/campaigns/constants";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -122,6 +123,25 @@ export function CampaignSettingsForm({
     new Set(selectedAccountIds),
   );
   const [isPending, startTransition] = useTransition();
+  const current = JSON.stringify([
+    name,
+    timezone,
+    sendDays,
+    from,
+    to,
+    dailyLimit,
+    newLimit,
+    stopOnReply,
+    stopOnAutoReply,
+    trackOpens,
+    trackClicks,
+    unsubscribeLink,
+    textOnly,
+    [...selected].sort(),
+  ]);
+  const [saved, setSaved] = useState(current);
+  const dirty = current !== saved;
+  useUnsavedChanges(dirty);
 
   const timezones = CAMPAIGN_TIMEZONES.includes(
     timezone as (typeof CAMPAIGN_TIMEZONES)[number],
@@ -174,6 +194,7 @@ export function CampaignSettingsForm({
       });
       if (result.ok) {
         toast.success(result.message);
+        setSaved(current);
         router.refresh();
       } else {
         toast.error(result.error);
@@ -221,7 +242,7 @@ export function CampaignSettingsForm({
             <ul className="divide-y rounded-md border">
               {accounts.map((account) => (
                 <li key={account.id}>
-                  <label className="flex items-center gap-3 px-3 py-2 text-sm">
+                  <label className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                     <Checkbox
                       checked={selected.has(account.id)}
                       onCheckedChange={(v) =>
@@ -267,7 +288,10 @@ export function CampaignSettingsForm({
             <Label>Dani slanja</Label>
             <div className="flex flex-wrap gap-3">
               {[1, 2, 3, 4, 5, 6, 7].map((day) => (
-                <label key={day} className="flex items-center gap-1.5 text-sm">
+                <label
+                  key={day}
+                  className="flex items-center gap-1.5 text-sm pointer-coarse:min-h-10"
+                >
                   <Checkbox
                     checked={sendDays.includes(day)}
                     onCheckedChange={(v) => toggleDay(day, v === true)}
@@ -410,10 +434,15 @@ export function CampaignSettingsForm({
         </CardContent>
       </Card>
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/90 px-4 py-3 backdrop-blur">
+      <div className="sticky bottom-(--bottom-nav) z-10 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur">
         <Button type="submit" disabled={isPending}>
           {isPending ? "Čuvanje…" : "Sačuvaj podešavanja"}
         </Button>
+        {dirty && (
+          <span className="text-sm text-muted-foreground">
+            Ima nesačuvanih izmena.
+          </span>
+        )}
       </div>
     </form>
   );

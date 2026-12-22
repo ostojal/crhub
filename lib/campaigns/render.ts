@@ -9,6 +9,8 @@
 
 import {
   CONTACT_PLACEHOLDERS,
+  emptyValue,
+  joinEmptyValues,
   resolvePlaceholder,
   SENDER_PLACEHOLDERS,
   type PlaceholderContact,
@@ -85,7 +87,13 @@ function escape(value: string): string {
 export function renderCampaignText(text: string, input: RenderInput): string {
   const withValues = text.replace(
     PLACEHOLDER,
-    (match, token: string, fallback: string | undefined) => {
+    (
+      match,
+      token: string,
+      fallback: string | undefined,
+      offset: number,
+      whole: string,
+    ) => {
       const key = token.toLowerCase();
       // Link za odjavu ostaje za kraj — zna ga tek server pri slanju
       if (key === UNSUBSCRIBE_PLACEHOLDER) return match;
@@ -100,13 +108,14 @@ export function renderCampaignText(text: string, input: RenderInput): string {
         : (fallback?.trim() ?? null);
       // Nepoznat placeholder bez rezervne vrednosti ostaje vidljiv — slanje
       // ga prepoznaje i ne šalje polu-personalizovan mejl
-      if (resolved === null) return value === null ? match : "";
+      if (resolved === null && value === null) return match;
+      if (!resolved) return emptyValue(whole, offset + match.length);
 
       return input.html ? escape(resolved) : resolved;
     },
   );
 
-  return applySpintax(withValues, input.seed);
+  return applySpintax(joinEmptyValues(withValues), input.seed);
 }
 
 // Placeholderi koji su ostali nezamenjeni posle renderovanja
@@ -119,11 +128,13 @@ export function unresolvedPlaceholders(text: string): string[] {
   return [...found];
 }
 
-// Svi placeholderi koje tekst koristi (za proveru pre pokretanja kampanje)
-export function usedPlaceholders(text: string): string[] {
+// Placeholderi bez kojih mejl ne može da ode (za proveru pre pokretanja
+// kampanje). Polje sa rezervnom vrednošću — {{polje | tekst}} — ne mora da
+// postoji, pa se ne računa.
+export function requiredPlaceholders(text: string): string[] {
   const found = new Set<string>();
   for (const match of text.matchAll(PLACEHOLDER)) {
-    found.add(match[1].toLowerCase());
+    if (match[2] === undefined) found.add(match[1].toLowerCase());
   }
   return [...found];
 }

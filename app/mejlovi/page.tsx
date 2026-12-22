@@ -72,11 +72,10 @@ export default async function EmailsPage() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">Mejlovi</h1>
       <p className="mb-6 text-sm text-foreground/60">
-        Mejlovi koje si poslao ili zakazao iz aplikacije za projekat{" "}
-        {project.name}.
+        Mejlovi poslati ili zakazani iz aplikacije za projekat {project.name}.
       </p>
 
       <div className="mb-6 space-y-3">
@@ -93,7 +92,15 @@ export default async function EmailsPage() {
           Greška pri učitavanju mejlova: {error.message}
         </p>
       ) : (
-        <EmailsList emails={sorted} />
+        <>
+          <EmailsList emails={sorted} />
+          {items.length === EMAIL_LIMIT && (
+            <p className="mt-3 text-center text-sm text-muted-foreground">
+              Prikazano je poslednjih {EMAIL_LIMIT}. Stariji mejlovi su na
+              stranici svakog kontakta.
+            </p>
+          )}
+        </>
       )}
     </div>
   );

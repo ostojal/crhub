@@ -37,8 +37,9 @@ import {
   MAX_INTERVAL_MINUTES,
   SMTP_PRESETS,
 } from "@/lib/campaigns/constants";
-import { formatDistanceToNow } from "date-fns";
+import { formatDateTime, formatRelative } from "@/lib/dates";
 import {
+  ClockIcon,
   MailIcon,
   PlugZapIcon,
   PlusIcon,
@@ -70,7 +71,10 @@ export type AccountItem = {
   signature: string | null;
   sentToday: number;
   canRead: boolean;
-  lastSyncedAt: string | null;
+  // Poslednje uspešno čitanje odgovora
+  lastSyncOkAt: string | null;
+  // Pauza zbog ograničenja ili ispada provajdera; null = nema je
+  pausedUntil: string | null;
   lastSyncError: string | null;
   smtp: {
     host: string;
@@ -202,7 +206,7 @@ export function AccountsSection({
                       ) : (
                         <ServerIcon className="size-4 text-muted-foreground" />
                       )}
-                      <span className="truncate font-medium">
+                      <span className="min-w-0 font-medium break-all">
                         {account.email}
                       </span>
                       <Badge
@@ -234,14 +238,14 @@ export function AccountsSection({
                       min
                       {" · "}
                       {account.canRead
-                        ? account.lastSyncedAt
-                          ? `odgovori provereni ${formatDistanceToNow(new Date(account.lastSyncedAt), { addSuffix: true })}`
+                        ? account.lastSyncOkAt
+                          ? `odgovori provereni ${formatRelative(account.lastSyncOkAt)}`
                           : "čita odgovore"
                         : "ne čita odgovore"}
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -293,6 +297,16 @@ export function AccountsSection({
                   </div>
                 </div>
 
+                {account.pausedUntil && (
+                  <p className="flex items-start gap-2 text-sm">
+                    <ClockIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span>
+                      Slanje je na pauzi do{" "}
+                      {formatDateTime(account.pausedUntil)}. Nastavlja se samo,
+                      a leadovi čekaju.
+                    </span>
+                  </p>
+                )}
                 {(account.lastError || account.lastSyncError) && (
                   <p className="flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
                     <TriangleAlertIcon className="mt-0.5 size-4 shrink-0" />
@@ -508,7 +522,7 @@ function SmtpDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {account ? `SMTP/IMAP — ${account.email}` : "Novi SMTP/IMAP nalog"}
@@ -768,7 +782,7 @@ function SettingsDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{account.email}</DialogTitle>
           <DialogDescription>
@@ -814,8 +828,8 @@ function SettingsDialog({
               />
               <span>
                 Postepeno zagrevanje — kreće od manjeg broja mejlova dnevno i
-                svakog dana raste, do dnevnog limita. Preporučeno za nove
-                naloge i domene.
+                svakog dana raste, do dnevnog limita. Preporučeno za nove naloge
+                i domene.
               </span>
             </label>
             {rampUp && (

@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getEmailDetails, type EmailDetails } from "@/lib/actions/emails";
 import { EMAIL_STATUS_LABELS, type EmailStatus } from "@/lib/constants";
-import { format } from "date-fns";
+import { formatDateTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -18,6 +18,7 @@ export type ContactEmailItem = {
   scheduled_at: string;
   sent_at: string | null;
   senderName: string;
+  error: string | null;
   canOpen: boolean;
 };
 
@@ -61,7 +62,7 @@ export function ContactEmailsList({ emails }: { emails: ContactEmailItem[] }) {
         {emails.map((email) => (
           <li
             key={email.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3 text-sm"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-3 text-sm sm:px-4"
           >
             <div className="min-w-0">
               <p className="font-medium break-words">{email.subject}</p>
@@ -70,14 +71,20 @@ export function ContactEmailsList({ emails }: { emails: ContactEmailItem[] }) {
                   {EMAIL_STATUS_LABELS[email.status]}
                 </Badge>
                 <span className="tabular-nums">
-                  {format(
-                    email.sent_at ?? email.scheduled_at,
-                    "dd.MM.yyyy. HH:mm",
-                  )}
+                  {formatDateTime(email.sent_at ?? email.scheduled_at)}
                 </span>
                 <span>·</span>
                 <span>{email.senderName}</span>
               </p>
+              {/* Zašto mejl nije otišao — bez otvaranja mejla */}
+              {email.error &&
+                (email.status === "failed" ||
+                  email.status === "cancelled" ||
+                  email.status === "scheduled") && (
+                  <p className="mt-1 break-words text-destructive">
+                    {email.error}
+                  </p>
+                )}
             </div>
 
             {email.canOpen ? (

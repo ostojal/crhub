@@ -18,8 +18,8 @@ import {
   INTERACTION_TYPES,
   NOTE_TYPE,
 } from "@/lib/constants";
+import { formatDateTime } from "@/lib/dates";
 import { isOneOf } from "@/lib/validate";
-import { format } from "date-fns";
 import { MoreHorizontalIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -100,7 +100,7 @@ export function InteractionsList({
         return (
           <li
             key={interaction.id}
-            className="rounded-md border px-4 py-3 text-sm"
+            className="rounded-md border px-3 py-3 text-sm sm:px-4"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -108,7 +108,7 @@ export function InteractionsList({
                   {typeLabel(interaction.type)}
                 </Badge>
                 <span className="text-muted-foreground">
-                  {format(interaction.created_at, "dd.MM.yyyy. HH:mm")}
+                  {formatDateTime(interaction.created_at)}
                 </span>
                 <span className="text-muted-foreground">·</span>
                 <span>{who}</span>
@@ -119,8 +119,7 @@ export function InteractionsList({
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
-                      size="icon"
-                      className="size-7 shrink-0"
+                      size="icon-sm"
                       disabled={isPending}
                       aria-label="Akcije"
                     >
@@ -169,7 +168,7 @@ export function InteractionsList({
             </div>
 
             {interaction.notes && (
-              <p className="mt-2 whitespace-pre-wrap text-foreground/80">
+              <p className="mt-2 break-words whitespace-pre-wrap text-foreground/80">
                 {interaction.notes}
               </p>
             )}

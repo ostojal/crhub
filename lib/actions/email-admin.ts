@@ -8,7 +8,8 @@ import {
   MIN_FOLLOW_UP_DAYS,
 } from "@/lib/constants";
 import { checkProjectRole, checkRole } from "@/lib/dal";
-import { isEmptyHtml, sanitizeEmailHtml } from "@/lib/email/html";
+import { isEmptyHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 import { cleanText, isId, normalizeEmail } from "@/lib/validate";

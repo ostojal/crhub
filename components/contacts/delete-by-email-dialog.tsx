@@ -88,7 +88,7 @@ export function DeleteByEmailDialog({
       toast.error(`${error} Obrisano pre greške: ${deleted}.`);
       return;
     }
-    toast.success(`Obrisano kontakata: ${deleted}.`);
+    toast.success(`Prebačeno u korpu: ${deleted}.`);
     onClose();
   };
 
@@ -96,7 +96,7 @@ export function DeleteByEmailDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !progress && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Brisanje kontakata po mejl adresi</DialogTitle>
           <DialogDescription>
@@ -209,9 +209,8 @@ export function DeleteByEmailDialog({
               ?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Ova akcija je nepovratna. Kontakti se trajno brišu sa svih
-              projekata, zajedno sa istorijom kontaktiranja, dodelama i
-              statusima.
+              Kontakti idu u korpu na svim projektima, a njihovi zakazani
+              mejlovi se otkazuju. Iz korpe možeš da ih vratiš.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

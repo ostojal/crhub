@@ -3,6 +3,7 @@ import "server-only";
 import { NOT_NOTE_FILTER } from "@/lib/constants";
 import { setContactStatus } from "@/lib/contact-status";
 import type { CommunicationStatus, Database } from "@/lib/database.types";
+import { chunks } from "@/lib/supabase/fetch-all";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Client = SupabaseClient<Database>;
@@ -19,6 +20,8 @@ const OPEN_STATUSES = new Set<CommunicationStatus>([
   "Poslato",
   "Poslati follow up",
   "Poslat follow up",
+  // Posle neuspelog slanja novi mejl kontakt normalno vodi dalje
+  "Neuspelo",
 ]);
 
 async function currentStatus(
@@ -83,6 +86,27 @@ export async function advanceStatusForEmail(
   );
 }
 
+// Mejl nije otišao ili nije isporučen. Ishodi razgovora ("Dobijen odgovor",
+// "Prihvaćeno"…) se ne diraju: neuspeo mejl ih ne poništava.
+export async function markContactFailed(
+  supabase: Client,
+  projectId: number,
+  contactId: number,
+  actor: string,
+): Promise<void> {
+  const status = await currentStatus(supabase, projectId, contactId);
+  if (status === "Neuspelo") return;
+  if (status !== null && !OPEN_STATUSES.has(status)) return;
+
+  await setContactStatus(
+    supabase,
+    projectId,
+    contactId,
+    { communication_status: "Neuspelo" },
+    actor,
+  );
+}
+
 // Otkazivanje zakazanog mejla vraća status samo ako od kontaktiranja nije
 // ostalo ništa: nema drugog zakazanog ni poslatog mejla, nema evidentiranog
 // kontaktiranja. Inače status pripada nečem drugom i ne dira se.
@@ -130,16 +154,22 @@ export async function getPendingEmailContactIds(
 ): Promise<Set<number>> {
   if (contactIds.length === 0) return new Set();
 
-  const { data } = await supabase
-    .from("emails")
-    .select("contact_id")
-    .eq("project_id", projectId)
-    .in("contact_id", contactIds)
-    .in("status", [...PENDING_EMAIL_STATUSES]);
+  const results = await Promise.all(
+    chunks(contactIds).map((part) =>
+      supabase
+        .from("emails")
+        .select("contact_id")
+        .eq("project_id", projectId)
+        .in("contact_id", part)
+        .in("status", [...PENDING_EMAIL_STATUSES]),
+    ),
+  );
 
   const pending = new Set<number>();
-  for (const row of data ?? []) {
-    if (row.contact_id !== null) pending.add(row.contact_id);
+  for (const { data } of results) {
+    for (const row of data ?? []) {
+      if (row.contact_id !== null) pending.add(row.contact_id);
+    }
   }
 
   return pending;

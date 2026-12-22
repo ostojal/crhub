@@ -1,8 +1,11 @@
+import { OutreachTable } from "@/components/analytics/outreach-table";
 import { UserStatsView } from "@/components/analytics/user-stats";
 import { UsersSummaryTable } from "@/components/analytics/users-summary-table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  getCampaignStats,
   getContactedByCategory,
+  getTemplateStats,
   getUserStats,
   getUsersSummary,
 } from "@/lib/analytics";
@@ -24,7 +27,7 @@ export default async function AnalyticsPage({
     const stats = await getUserStats(project.id, me.id);
 
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
         <h1 className="text-xl font-semibold text-foreground">
           Moja analitika
         </h1>
@@ -56,7 +59,7 @@ export default async function AnalyticsPage({
       const name = target.full_name || target.email || `Korisnik #${target.id}`;
 
       return (
-        <div className="mx-auto w-full max-w-6xl px-4 py-8">
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
           <Link
             href="/analitika"
             className="mb-4 inline-flex items-center gap-1 text-sm text-foreground/60 hover:text-foreground"
@@ -76,18 +79,19 @@ export default async function AnalyticsPage({
     }
   }
 
-  // Urednik i sam šalje mejlove, pa uz pregled tima dobija i svoje brojke.
-  // Zbirna tabela ispod prikazuje naloge sa ulogom korisnika, u kojoj on nije.
-  const [rows, byCategory, myStats] = await Promise.all([
+  // Urednik i sam šalje mejlove, pa uz pregled tima dobija i svoje brojke
+  const [rows, byCategory, templates, campaigns, myStats] = await Promise.all([
     getUsersSummary(project.id),
     getContactedByCategory(project.id),
+    getTemplateStats(project.id),
+    getCampaignStats(project.id),
     me.role === "editor" ? getUserStats(project.id, me.id) : null,
   ]);
 
   const contactedTotal = byCategory.reduce((sum, item) => sum + item.count, 0);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">Analitika</h1>
       <p className="mb-6 text-sm text-foreground/60">
         Pregled kontaktiranja po korisnicima na projektu {project.name}. Otvori
@@ -104,7 +108,7 @@ export default async function AnalyticsPage({
               Još nije poslat nijedan mejl iz aplikacije.
             </p>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {byCategory.map((item) => (
                 <div key={item.label}>
                   <p className="text-sm text-muted-foreground">{item.label}</p>
@@ -127,10 +131,20 @@ export default async function AnalyticsPage({
         </section>
       )}
 
-      <h2 className="mb-4 text-lg font-semibold text-foreground">
-        Analitika korisnika
-      </h2>
+      <h2 className="mb-4 text-lg font-semibold text-foreground">Tim</h2>
       <UsersSummaryTable rows={rows} />
+
+      <OutreachTable
+        title="Uspešnost šablona"
+        description="Mejlovi poslati iz aplikacije, po šablonu iz kog su napisani. Odgovor se računa po kontaktu, ne po mejlu."
+        rows={templates}
+        empty="Još nije poslat nijedan mejl iz aplikacije."
+      />
+      <OutreachTable
+        title="Uspešnost kampanja"
+        rows={campaigns}
+        empty="Još nijedna kampanja nije poslala mejl."
+      />
     </div>
   );
 }

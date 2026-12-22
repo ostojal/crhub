@@ -25,6 +25,10 @@ export const OAUTH_STATE_COOKIE = "gmail_oauth_state";
 // Google Cloud-u), a prepoznaje se po ovom kolačiću
 export const OAUTH_ACCOUNT_STATE_COOKIE = "gmail_account_oauth_state";
 
+// Zahtev koji visi ne sme da potroši ceo rok cron funkcije (60 s)
+const SEND_TIMEOUT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 15_000;
+
 const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
@@ -214,6 +218,7 @@ export async function mintAccessToken(refreshToken: string): Promise<string> {
       client_secret: secret,
       grant_type: "refresh_token",
     }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   const data = (await response.json().catch(() => ({}))) as TokenResponse;
@@ -240,9 +245,87 @@ export async function revokeRefreshToken(refreshToken: string): Promise<void> {
   });
 }
 
+// Zašto je Gmail odbio zahtev. HTTP kod nije dovoljan: 403 znači i "nemaš
+// dozvolu" i "previše zahteva", a to traži sasvim različit odgovor.
+export type GmailFailureKind =
+  "auth" | "rate" | "temporary" | "recipient" | "other";
+
+export type GmailErrorBody = {
+  message?: string;
+  status?: string;
+  errors?: { reason?: string; message?: string }[];
+};
+
+const RATE_REASONS =
+  /^(rateLimitExceeded|userRateLimitExceeded|dailyLimitExceeded|quotaExceeded|limitExceeded|RESOURCE_EXHAUSTED)$/i;
+const AUTH_REASONS =
+  /^(authError|insufficientPermissions|invalidCredentials|forbidden|failedPrecondition|UNAUTHENTICATED|PERMISSION_DENIED)$/i;
+
+export function gmailFailureKind(
+  status: number,
+  error: GmailErrorBody | undefined,
+): GmailFailureKind {
+  const reasons = [
+    ...(error?.errors ?? []).map((e) => e.reason ?? ""),
+    error?.status ?? "",
+  ];
+  const message = error?.message ?? "";
+
+  if (
+    status === 429 ||
+    reasons.some((reason) => RATE_REASONS.test(reason)) ||
+    /rate limit|quota|too many (requests|concurrent)/i.test(message)
+  ) {
+    return "rate";
+  }
+  if (status >= 500) return "temporary";
+  if (status === 401) return "auth";
+  if (/invalid to header|recipient address/i.test(message)) return "recipient";
+  if (status === 403) {
+    return reasons.some((reason) => AUTH_REASONS.test(reason)) ||
+      /permission|scope|credential|not enabled/i.test(message)
+      ? "auth"
+      : "other";
+  }
+  return "other";
+}
+
+// Gmail uz ograničenje slanja često kaže i do kada traje: "User-rate limit
+// exceeded.  Retry after 2026-12-22T10:15:00.000Z"
+export function gmailRetryAfter(
+  response: Response,
+  error: GmailErrorBody | undefined,
+): string | null {
+  const header = Number(response.headers.get("retry-after"));
+  if (Number.isFinite(header) && header > 0) {
+    return new Date(Date.now() + header * 1000).toISOString();
+  }
+  const match = /retry after (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/i.exec(
+    error?.message ?? "",
+  );
+  const at = match ? new Date(match[1]) : null;
+  return at && at.getTime() > Date.now() ? at.toISOString() : null;
+}
+
+// Zahtev nije ni stigao do Google-a (DNS, odbijena veza), pa je ponovno
+// slanje bezbedno. Sve ostalo — prekid ili istek usred zahteva — može da
+// znači i da je mejl otišao.
+export function failedBeforeRequest(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: string } } | null)?.cause;
+  return /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT)$/.test(
+    cause?.code ?? "",
+  );
+}
+
 export type GmailSendResult =
   | { ok: true; messageId: string; threadId: string | null }
-  | { ok: false; status: number; error: string };
+  | {
+      ok: false;
+      status: number;
+      kind: GmailFailureKind;
+      error: string;
+      retryAt: string | null;
+    };
 
 async function postMessage(
   accessToken: string,
@@ -279,18 +362,21 @@ async function postMessage(
       "Content-Type": contentType,
     },
     body,
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
 
   const data = (await response.json().catch(() => ({}))) as {
     id?: string;
     threadId?: string;
-    error?: { message?: string };
+    error?: GmailErrorBody;
   };
 
   if (!response.ok || !data.id) {
     return {
       ok: false,
       status: response.status,
+      kind: gmailFailureKind(response.status, data.error),
+      retryAt: gmailRetryAfter(response, data.error),
       error:
         data.error?.message ??
         `Gmail je odbio slanje (HTTP ${response.status}).`,
@@ -339,7 +425,10 @@ export async function getThreadHeaders(
 
   const response = await fetch(
     `${GMAIL_MESSAGES_ENDPOINT}/${encodeURIComponent(gmailMessageId)}?${params.toString()}`,
-    { headers: { Authorization: `Bearer ${accessToken}` } },
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    },
   ).catch(() => null);
 
   if (!response?.ok) return null;

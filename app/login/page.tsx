@@ -1,8 +1,14 @@
 import { signIn } from "@/auth";
 import { APP_NAME } from "@/lib/constants";
+import { getSession } from "@/lib/dal";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
-export default function LoginPage() {
+export default async function LoginPage() {
+  // Ovde, a ne u proxy.ts: tamo se vidi samo da kolačić postoji, ne i da važi
+  const session = await getSession();
+  if (session?.user) redirect("/");
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm space-y-8">

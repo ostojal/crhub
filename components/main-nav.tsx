@@ -1,6 +1,7 @@
 "use client";
 
 import { LinkPending } from "@/components/link-pending";
+import { NavIcon } from "@/components/nav-icon";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -34,7 +35,7 @@ export function MainNav({ links }: { links: NavLink[] }) {
   const settingsActive = settingsLinks.some((link) => link.href === active);
 
   return (
-    <div className="hidden items-center gap-1 sm:flex">
+    <div className="hidden items-center gap-0.5 nav:flex">
       {mainLinks.map((link) => {
         const isActive = link.href === active;
         return (
@@ -43,7 +44,10 @@ export function MainNav({ links }: { links: NavLink[] }) {
             variant="ghost"
             size="sm"
             asChild
-            className={cn(isActive && "bg-accent text-accent-foreground")}
+            className={cn(
+              "px-2.5",
+              isActive && "bg-accent text-accent-foreground",
+            )}
           >
             <Link
               href={link.href}
@@ -64,6 +68,7 @@ export function MainNav({ links }: { links: NavLink[] }) {
               variant="ghost"
               size="sm"
               className={cn(
+                "pl-2.5",
                 settingsActive && "bg-accent text-accent-foreground",
               )}
             >
@@ -71,20 +76,23 @@ export function MainNav({ links }: { links: NavLink[] }) {
               <ChevronDownIcon data-icon="inline-end" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuContent align="start" className="w-72">
             {settingsLinks.map((link) => (
               <DropdownMenuItem key={link.href} asChild>
                 <Link
                   href={link.href}
                   aria-current={link.href === active ? "page" : undefined}
-                  className="flex flex-col items-start gap-0.5"
+                  className="items-start"
                 >
-                  <span className="flex items-center">
-                    {link.label}
-                    <LinkPending />
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {link.description}
+                  <NavIcon name={link.icon} className="mt-0.5" />
+                  <span className="min-w-0">
+                    <span className="flex items-center">
+                      {link.label}
+                      <LinkPending />
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {link.description}
+                    </span>
                   </span>
                 </Link>
               </DropdownMenuItem>

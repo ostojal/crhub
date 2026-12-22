@@ -1,66 +1,65 @@
-import type { MyContact } from "@/components/my-contacts/columns";
-import { MyContactsView } from "@/components/my-contacts/my-contacts-view";
+import {
+  MyContactsView,
+  type MyContact,
+} from "@/components/my-contacts/my-contacts-view";
+import { findBlocked } from "@/lib/campaigns/blocklist";
 import { getContactStatuses } from "@/lib/contact-status";
 import { requireRole } from "@/lib/dal";
 import { getPendingEmailContactIds } from "@/lib/email/status";
 import { requireActiveProject } from "@/lib/projects";
+import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
+import type { Metadata } from "next";
 
-// Korisnik ima desetine, ne hiljade dodeljenih kontakata, pa se učitavaju svi
-// odjednom — tek tako već kontaktirani mogu da odu na dno cele liste, a ne
-// samo unutar tekuće strane
-const MAX_CONTACTS = 500;
+export const metadata: Metadata = { title: "Moji kontakti" };
 
 export default async function MyContactsPage() {
   const me = await requireRole("user");
   const project = await requireActiveProject();
-
   const supabase = createClient();
 
-  // Dodele važe po projektu: isti korisnik na GreenTour-u ima svoj spisak,
-  // nezavisan od DigiHack-a
-  const { data: assignments, error } = await supabase
-    .from("assignments")
-    .select(
-      "assigned_at, contacts(id, first_name, last_name, company, job_title, email, phone, mobile_phone, city, category, notes)",
-    )
-    .eq("project_id", project.id)
-    .eq("user_id", me.id)
-    .order("assigned_at", { ascending: false })
-    .order("id", { ascending: true })
-    .limit(MAX_CONTACTS);
+  // Učitavaju se svi: tek tako već kontaktirani mogu da odu na dno cele
+  // liste, a ne samo tekuće strane. Dodele važe po projektu.
+  const assignments = await fetchAll((from, to) =>
+    supabase
+      .from("assignments")
+      .select(
+        "assigned_at, contacts!inner(id, first_name, last_name, company, job_title, email, phone, mobile_phone, city, notes)",
+      )
+      .eq("project_id", project.id)
+      .eq("user_id", me.id)
+      .is("contacts.deleted_at", null)
+      .order("id")
+      .range(from, to),
+  );
 
-  if (error) {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-sm text-red-500">
-          Greška pri učitavanju kontakata: {error.message}
-        </p>
-      </div>
-    );
-  }
-
-  const contacts = (assignments ?? []).flatMap((assignment) => {
-    if (!assignment.contacts) return [];
-    return [{ ...assignment.contacts, assigned_at: assignment.assigned_at }];
-  }) as unknown as MyContact[];
-
-  const contactIds = contacts.map((contact) => contact.id);
-
-  // Status i mejlovi na čekanju idu posebnim upitima, oba u okviru projekta
-  const [statuses, pending] = await Promise.all([
-    getContactStatuses(supabase, project.id, contactIds),
-    getPendingEmailContactIds(supabase, project.id, contactIds),
+  const ids = assignments.map((row) => row.contacts.id);
+  const [statuses, pending, blocked] = await Promise.all([
+    getContactStatuses(supabase, project.id, ids),
+    getPendingEmailContactIds(supabase, project.id, ids),
+    findBlocked(
+      supabase,
+      assignments.map((row) => row.contacts.email),
+    ),
   ]);
 
-  for (const contact of contacts) {
-    const status = statuses.get(contact.id);
-    contact.contact_status = status ? [status] : [];
-    contact.email_pending = pending.has(contact.id);
-  }
+  const contacts: MyContact[] = assignments.map(
+    ({ contacts: contact, assigned_at }) => {
+      const status = statuses.get(contact.id);
+      const address = contact.email?.trim().toLowerCase() ?? "";
+      return {
+        ...contact,
+        assigned_at,
+        status: status?.communication_status ?? null,
+        interest_tag: status?.interest_tag ?? null,
+        email_pending: pending.has(contact.id),
+        email_blocked: blocked.get(address)?.reason ?? null,
+      };
+    },
+  );
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">
         Moji kontakti
       </h1>

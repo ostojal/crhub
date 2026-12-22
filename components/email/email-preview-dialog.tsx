@@ -13,9 +13,10 @@ import {
 } from "@/components/ui/dialog";
 import type { EmailDetails } from "@/lib/actions/emails";
 import { EMAIL_STATUS_LABELS, type EmailStatus } from "@/lib/constants";
-import { looksLikeHtml, sanitizeEmailHtml, textToHtml } from "@/lib/email/html";
+import { looksLikeHtml, textToHtml } from "@/lib/email/html";
+import { sanitizeInBrowser } from "@/lib/email/sanitize-client";
 import { formatBytes } from "@/lib/format";
-import { format } from "date-fns";
+import { formatDateTime } from "@/lib/dates";
 import { PaperclipIcon } from "lucide-react";
 
 type LoadedEmail = Extract<EmailDetails, { ok: true }>["email"];
@@ -29,7 +30,7 @@ export function EmailPreviewDialog({
   email: LoadedEmail;
   onClose: () => void;
 }) {
-  const html = sanitizeEmailHtml(
+  const html = sanitizeInBrowser(
     looksLikeHtml(email.body) ? email.body : textToHtml(email.body),
   );
 
@@ -46,15 +47,17 @@ export function EmailPreviewDialog({
       : []),
     {
       label: email.sentAt ? "Poslat" : "Zakazan za",
-      value: format(email.sentAt ?? email.scheduledAt, "dd.MM.yyyy. HH:mm"),
+      value: formatDateTime(email.sentAt ?? email.scheduledAt),
     },
   ];
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="pr-8">{email.subject}</DialogTitle>
+          <DialogTitle className="pr-8 break-words">
+            {email.subject}
+          </DialogTitle>
           <DialogDescription asChild>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">
@@ -83,7 +86,7 @@ export function EmailPreviewDialog({
 
         {/* Sadržaj je prošao kroz sanitizaciju i pri upisu i ovde */}
         <div
-          className="text-sm [&_a]:text-primary [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
+          className="overflow-x-auto text-sm break-words [&_a]:text-primary [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
           dangerouslySetInnerHTML={{ __html: html }}
         />
 

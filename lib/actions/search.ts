@@ -39,7 +39,8 @@ export async function quickSearch(query: string): Promise<QuickSearchResult> {
     ? applyFilter(
         supabase
           .from("contacts")
-          .select("id, first_name, last_name, company, email"),
+          .select("id, first_name, last_name, company, email")
+          .is("deleted_at", null),
         filter,
       )
         .order("first_name", { ascending: true })
@@ -51,7 +52,8 @@ export async function quickSearch(query: string): Promise<QuickSearchResult> {
             "id, first_name, last_name, company, email, assignments!inner(user_id, project_id)",
           )
           .eq("assignments.user_id", me.id)
-          .eq("assignments.project_id", project.id),
+          .eq("assignments.project_id", project.id)
+          .is("deleted_at", null),
         filter,
       )
         .order("first_name", { ascending: true })

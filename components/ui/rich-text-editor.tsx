@@ -26,9 +26,9 @@ import {
   isRemoteImageSource,
   looksLikeHtml,
   mapImageSources,
-  sanitizeEmailHtml,
   textToHtml,
 } from "@/lib/email/html";
+import { sanitizeInBrowser } from "@/lib/email/sanitize-client";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -181,7 +181,7 @@ export function RichTextEditor({
     if (!editor) return;
 
     editor.innerHTML = defaultValue
-      ? sanitizeEmailHtml(
+      ? sanitizeInBrowser(
           looksLikeHtml(defaultValue) ? defaultValue : textToHtml(defaultValue),
         )
       : "";
@@ -362,7 +362,7 @@ export function RichTextEditor({
   // se ubacuju kao data: URL (kasnije postaju cid: delovi mejla)
   const handlePaste = (event: ClipboardEvent<HTMLDivElement>) => {
     const html = event.clipboardData.getData("text/html");
-    const clean = html ? sanitizeEmailHtml(html) : "";
+    const clean = html ? sanitizeInBrowser(html) : "";
 
     const image = Array.from(event.clipboardData.files).find((file) =>
       file.type.startsWith("image/"),

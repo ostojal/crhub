@@ -1,12 +1,14 @@
 import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
 import { dashValue, SortableColumnHeader } from "@/components/data-table";
+import { BlockedBadge } from "@/components/contacts/blocked-badge";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ContactCategory, Role } from "@/lib/constants";
+import type { BlocklistRow } from "@/lib/database.types";
+import { formatDate } from "@/lib/dates";
 import { formatPhoneNumber } from "@/lib/format";
 import { ColumnDef } from "@tanstack/react-table";
-import { format } from "date-fns";
 import { NotebookTextIcon } from "lucide-react";
 import Link from "next/link";
 import { ContactActions, type ContactActionHandlers } from "./contact-actions";
@@ -48,6 +50,8 @@ export type ContactRow = {
   // Kontakt ima mejl koji čeka slanje — status se prikazuje kao "Zakazano".
   // Ne dolazi iz tabele contacts, dopisuje ga stranica (app/contacts/page.tsx).
   email_pending?: boolean;
+  // Zašto na ovu adresu ne treba slati; null = može
+  email_blocked?: BlocklistRow["reason"] | null;
 };
 
 export function getAssigneeName(row: ContactRow): string | null {
@@ -63,6 +67,10 @@ export function contactName(contact: ContactRow): string {
     [contact.first_name, contact.last_name].filter(Boolean).join(" ") || "—"
   );
 }
+
+// Kolone koje se podrazumevano ne prikazuju (uključuju se kroz "Kolone"):
+// pozicija već stoji ispod imena, a beleška kao ikonica uz ime
+export const HIDDEN_BY_DEFAULT = { job_title: false, notes: false };
 
 type BuildColumnsOptions = {
   viewer: Extract<Role, "admin" | "editor">;
@@ -84,14 +92,14 @@ export function buildContactColumns({
           (table.getIsSomePageRowsSelected() && "indeterminate")
         }
         onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Izaberi sve"
+        aria-label="Izaberi sve na ovoj strani"
       />
     ),
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={(value) => row.toggleSelected(!!value)}
-        aria-label="Izaberi red"
+        aria-label={`Izaberi kontakt ${contactName(row.original)}`}
       />
     ),
     enableSorting: false,
@@ -106,18 +114,16 @@ export function buildContactColumns({
     ),
     cell: ({ getValue }) => {
       const value = getValue<string | null>();
-      // Stranica firme je dostupna samo adminu
-      if (viewer === "admin" && value) {
-        return (
-          <Link
-            href={`/firme/${encodeURIComponent(value)}`}
-            className="underline-offset-4 hover:underline"
-          >
-            {value}
-          </Link>
-        );
-      }
-      return dashValue(value);
+      if (!value) return dashValue(value);
+      return (
+        <Link
+          href={`/firme/${encodeURIComponent(value)}`}
+          title={value}
+          className="line-clamp-2 max-w-56 min-w-32 whitespace-normal underline-offset-4 hover:underline"
+        >
+          {value}
+        </Link>
+      );
     },
   };
 
@@ -127,14 +133,22 @@ export function buildContactColumns({
     header: ({ column }) => (
       <SortableColumnHeader column={column} title="Pozicija" />
     ),
-    cell: ({ getValue }) => dashValue(getValue()),
+    cell: ({ getValue }) => (
+      <span className="line-clamp-2 max-w-48 min-w-28 whitespace-normal">
+        {dashValue(getValue())}
+      </span>
+    ),
   };
 
   const assignee: ColumnDef<ContactRow> = {
     id: "assignee",
     accessorFn: (row) => getAssigneeName(row),
     header: "Dodeljeno",
-    cell: ({ getValue }) => dashValue(getValue()),
+    cell: ({ getValue }) => (
+      <span className="line-clamp-2 max-w-36 min-w-20 whitespace-normal">
+        {dashValue(getValue())}
+      </span>
+    ),
   };
 
   const actions: ColumnDef<ContactRow> = {
@@ -159,23 +173,48 @@ export function buildContactColumns({
       header: ({ column }) => (
         <SortableColumnHeader column={column} title="Ime i Prezime" />
       ),
-      cell: ({ row, cell }) => {
-        return (
-          <div className="flex items-center gap-2">
+      // Pozicija stoji ispod imena, da tabela ne bude šira od ekrana
+      cell: ({ row }) => (
+        <div className="max-w-56 min-w-36 whitespace-normal">
+          <span className="flex items-center gap-1.5">
             <Link
               href={`/contacts/${row.original.id}`}
-              className="font-medium underline-offset-4 hover:underline"
+              className="font-medium break-words underline-offset-4 hover:underline"
             >
-              {dashValue(cell.getValue<string>())}
+              {contactName(row.original)}
             </Link>
             {row.original.notes && (
-              <NotebookTextIcon className="size-4 text-muted-foreground" />
+              <NotebookTextIcon
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-label="Ima belešku"
+              />
             )}
-          </div>
-        );
-      },
+          </span>
+          {row.original.job_title && (
+            <span className="line-clamp-1 text-xs text-muted-foreground">
+              {row.original.job_title}
+            </span>
+          )}
+        </div>
+      ),
     },
     company,
+    {
+      id: "contact_status",
+      accessorFn: (row) =>
+        row.contact_status?.[0]?.communication_status ?? "Nepoznat",
+      header: "Status",
+      cell: ({ row }) => (
+        <div className="flex flex-col items-start gap-1">
+          <StatusPicker
+            contactId={row.original.id}
+            status={row.original.contact_status?.[0]?.communication_status}
+            pending={row.original.email_pending}
+          />
+          <BlockedBadge reason={row.original.email_blocked} />
+        </div>
+      ),
+    },
     jobTitle,
     {
       id: "category",
@@ -197,8 +236,10 @@ export function buildContactColumns({
       // lowercase poništava `capitalize` sa reda tabele — inače bi adresa
       // izgledala kao "Pera.peric@Gmail.com"
       cell: ({ row, getValue }) => (
-        <div className="flex items-center gap-1 lowercase">
-          {dashValue(getValue())}
+        <div className="flex max-w-60 items-center gap-1 lowercase">
+          <span className="truncate" title={row.original.email ?? undefined}>
+            {dashValue(getValue())}
+          </span>
           {row.original.email && (
             <CopyButton value={row.original.email} label="Email" />
           )}
@@ -208,37 +249,24 @@ export function buildContactColumns({
     {
       id: "phone",
       header: "Telefon",
-      accessorFn: (row) => formatPhoneNumber(row.phone),
-      cell: ({ row, getValue }) => (
-        <div className="flex items-center gap-1">
-          {dashValue(getValue())}
-          {row.original.phone && (
-            <CopyButton value={row.original.phone} label="Telefon" />
-          )}
-        </div>
-      ),
+      accessorFn: (row) => formatPhoneNumber(row.phone || row.mobile_phone),
+      cell: ({ row, getValue }) => {
+        const raw = row.original.phone || row.original.mobile_phone;
+        return (
+          <div className="flex items-center gap-1">
+            {dashValue(getValue())}
+            {raw && <CopyButton value={raw} label="Telefon" />}
+          </div>
+        );
+      },
     },
     {
       id: "created_at",
-      accessorFn: (row) =>
-        row.created_at ? format(row.created_at, "dd.MM.yyyy.") : null,
+      accessorFn: (row) => (row.created_at ? formatDate(row.created_at) : null),
       header: ({ column }) => (
         <SortableColumnHeader column={column} title="Dodato" />
       ),
       cell: ({ getValue }) => dashValue(getValue()),
-    },
-    {
-      id: "contact_status",
-      accessorFn: (row) =>
-        row.contact_status?.[0]?.communication_status ?? "Nepoznat",
-      header: "Status",
-      cell: ({ row }) => (
-        <StatusPicker
-          contactId={row.original.id}
-          status={row.original.contact_status?.[0]?.communication_status}
-          pending={row.original.email_pending}
-        />
-      ),
     },
     {
       id: "notes",

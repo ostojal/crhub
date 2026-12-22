@@ -1,10 +1,11 @@
 "use client";
 
+import { DiscardDialog } from "@/components/discard-dialog";
+import { BlockedNotice } from "@/components/email/blocked-notice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -35,14 +36,19 @@ import { MAX_TOTAL_ATTACHMENT_BYTES, SEND_WEEKDAYS } from "@/lib/constants";
 import { isEmptyHtml, looksLikeHtml, textToHtml } from "@/lib/email/html";
 import {
   applyPlaceholders,
+  emptyPlaceholders,
+  PLACEHOLDER_INFO,
   PLACEHOLDER_TOKENS,
   type PlaceholderContact,
   type PlaceholderSender,
 } from "@/lib/email/placeholders";
+import type { BlockedAddress } from "@/lib/campaigns/blocklist";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { formatBytes } from "@/lib/format";
-import { format } from "date-fns";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { MailIcon } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -119,6 +125,7 @@ export function ComposeEmailDialog({
   onClose: () => void;
 }) {
   const isEdit = !!draft;
+  const router = useRouter();
 
   const [context, setContext] = useState<ComposeContext | null>(null);
   const [templateId, setTemplateId] = useState(NO_TEMPLATE);
@@ -141,6 +148,31 @@ export function ComposeEmailDialog({
     draft ? toLocalInputValue(new Date(draft.scheduledAt)) : "",
   );
   const [isPending, startTransition] = useTransition();
+  // Korisnik je nešto napisao ili izabrao od otvaranja (ili od izbora šablona)
+  const [dirty, setDirty] = useState(false);
+  const [confirming, setConfirming] = useState<
+    { kind: "close" } | { kind: "template"; value: string } | null
+  >(null);
+  // Polja koja su u šablonu, a ovom kontaktu su prazna
+  const [templateGaps, setTemplateGaps] = useState<string[]>([]);
+  // Razlog blokade po adresi: stiže uz kontakt, a za ručno upisanu adresu tek
+  // kad server odbije slanje
+  const [blocked, setBlocked] = useState<Record<string, BlockedAddress>>({});
+  const [confirmedTo, setConfirmedTo] = useState<string | null>(null);
+
+  useUnsavedChanges(dirty);
+
+  const edited =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setDirty(true);
+    };
+
+  const requestClose = () => {
+    if (dirty && !isPending) setConfirming({ kind: "close" });
+    else onClose();
+  };
 
   // Šabloni, CC/BCC liste, potpis i stanje Gmail veze stižu jednim pozivom
   // kad se dijalog otvori
@@ -151,6 +183,11 @@ export function ComposeEmailDialog({
       if (cancelled) return;
 
       setContext(result);
+      if (result.ok && result.blocked && result.contact.email) {
+        setBlocked({
+          [result.contact.email.trim().toLowerCase()]: result.blocked,
+        });
+      }
 
       if (!isEdit && result.ok) {
         setTo(result.contact.email ?? "");
@@ -171,14 +208,19 @@ export function ComposeEmailDialog({
     };
   }, [contactId, isEdit]);
 
-  const handleTemplate = (value: string) => {
+  const applyTemplate = (value: string) => {
     setTemplateId(value);
+    setTemplateGaps([]);
     if (value === NO_TEMPLATE || !context?.ok) return;
 
     const template = context.templates.find((t) => String(t.id) === value);
     if (!template) return;
 
     const { contact, sender, signature } = context;
+    setTemplateGaps(
+      emptyPlaceholders(`${template.subject}\n${template.body}`, contact),
+    );
+    setDirty(false);
 
     // Placeholderi se zamenjuju odmah, a polja ostaju izmenjiva
     setSubject(applyPlaceholders(template.subject, contact, sender));
@@ -187,6 +229,16 @@ export function ComposeEmailDialog({
     setBody(
       `${looksLikeHtml(templateBody) ? templateBody : textToHtml(templateBody)}${signatureBlock(signature, contact, sender)}`,
     );
+  };
+
+  const handleTemplate = (value: string) => {
+    // Šablon zamenjuje ceo tekst; ono što je već napisano ne sme da nestane
+    // bez pitanja
+    if (dirty && value !== NO_TEMPLATE && !isEmptyHtml(body)) {
+      setConfirming({ kind: "template", value });
+    } else {
+      applyTemplate(value);
+    }
   };
 
   const selectedBytes = context?.ok
@@ -211,6 +263,17 @@ export function ComposeEmailDialog({
   const effectiveSubject = replyTo ? replyTo.subject : subject;
   const subjectLocked = !!replyTo || !!draft?.isReply;
 
+  const address = to.trim().toLowerCase();
+  const block = blocked[address] ?? null;
+  const gaps = context?.ok
+    ? [
+        ...new Set([
+          ...templateGaps,
+          ...emptyPlaceholders(`${effectiveSubject}\n${body}`, context.contact),
+        ]),
+      ].map((token) => PLACEHOLDER_INFO[token]?.label ?? token)
+    : [];
+
   const handleSubmit = () => {
     if (mode === "later" && !scheduledAt) {
       toast.error("Izaberi vreme slanja.");
@@ -224,6 +287,8 @@ export function ComposeEmailDialog({
       subject: effectiveSubject,
       body,
       attachmentIds,
+      templateId: templateId === NO_TEMPLATE ? null : Number(templateId),
+      allowBlocked: block !== null && confirmedTo === address,
       // Pri izmeni „odmah" znači: pomeri termin na sad, pa ga cron pošalje u
       // sledećem prolazu (mejl ostaje u redu, ne šalje se iz ove akcije)
       scheduledAt:
@@ -246,15 +311,21 @@ export function ComposeEmailDialog({
       if (result.ok) {
         toast.success(result.message);
         onClose();
+        router.refresh();
       } else {
+        if ("blocked" in result) {
+          setBlocked((current) => ({ ...current, [address]: result.blocked }));
+        }
         toast.error(result.error);
+        // Neuspelo slanje je promenilo status kontakta
+        router.refresh();
       }
     });
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+    <Dialog open onOpenChange={(open) => !open && requestClose()}>
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? "Izmeni zakazani mejl" : "Kontaktiraj"}
@@ -297,9 +368,20 @@ export function ComposeEmailDialog({
                   id="email-to"
                   type="email"
                   value={to}
-                  onChange={(e) => setTo(e.target.value)}
+                  onChange={(e) => edited(setTo)(e.target.value)}
+                  autoComplete="off"
                   placeholder="ime@firma.rs"
                 />
+                {block && (
+                  <BlockedNotice
+                    reason={block.reason}
+                    since={block.since}
+                    confirmed={confirmedTo === address}
+                    onConfirm={(value) =>
+                      setConfirmedTo(value ? address : null)
+                    }
+                  />
+                )}
                 {!context.contact.email && (
                   <p className="text-xs text-muted-foreground">
                     Kontakt nema sačuvanu email adresu — upiši je ovde. Mejl se
@@ -334,20 +416,20 @@ export function ComposeEmailDialog({
                     title="CC"
                     options={context.ccOptions}
                     selected={cc}
-                    onToggle={(id) => setCc((prev) => toggle(prev, id))}
+                    onToggle={(id) => edited(setCc)(toggle(cc, id))}
                   />
                   <RecipientPicker
                     title="BCC"
                     options={context.ccOptions}
                     selected={bcc}
-                    onToggle={(id) => setBcc((prev) => toggle(prev, id))}
+                    onToggle={(id) => edited(setBcc)(toggle(bcc, id))}
                   />
                 </div>
               )}
 
               {!isEdit && context.replyTo && (
                 <div className="space-y-1">
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-10">
                     <Checkbox
                       checked={asReply}
                       onCheckedChange={(checked) =>
@@ -356,7 +438,7 @@ export function ComposeEmailDialog({
                     />
                     <span>
                       Pošalji kao odgovor na prethodni mejl (
-                      {format(new Date(context.replyTo.sentAt), "dd.MM.yyyy.")})
+                      {formatDate(context.replyTo.sentAt)})
                     </span>
                   </label>
                   <p className="text-xs text-muted-foreground">
@@ -371,7 +453,7 @@ export function ComposeEmailDialog({
                 <PlaceholderInput
                   id="email-subject"
                   value={effectiveSubject}
-                  onChange={setSubject}
+                  onChange={edited(setSubject)}
                   options={COMPOSE_FIELDS}
                   disabled={subjectLocked}
                   placeholder="Naslov mejla"
@@ -390,11 +472,23 @@ export function ComposeEmailDialog({
                 <RichTextEditor
                   key={`${templateId}-${signatureLoaded}`}
                   defaultValue={body}
-                  onChange={setBody}
+                  onChange={(value) => {
+                    setBody(value);
+                    if (value !== body) setDirty(true);
+                  }}
                   ariaLabel="Tekst mejla"
                   placeholder="Tekst mejla… (otkucaj {{ za polja kao što je {{oslovljavanje}})"
                   placeholders={COMPOSE_FIELDS}
                 />
+                {gaps.length > 0 && (
+                  <p
+                    role="status"
+                    className="rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm"
+                  >
+                    Kontakt nema upisano: {gaps.join(", ")}. Na tim mestima u
+                    mejlu ne piše ništa, pa pročitaj tekst pre slanja.
+                  </p>
+                )}
               </div>
 
               {context.attachments.length > 0 && (
@@ -403,16 +497,16 @@ export function ComposeEmailDialog({
                   {context.attachments.map((a) => (
                     <label
                       key={a.id}
-                      className="flex items-center gap-2 text-sm"
+                      className="flex items-center gap-2 text-sm pointer-coarse:min-h-10"
                     >
                       <Checkbox
                         checked={attachmentIds.includes(a.id)}
                         onCheckedChange={() =>
-                          setAttachmentIds((prev) => toggle(prev, a.id))
+                          edited(setAttachmentIds)(toggle(attachmentIds, a.id))
                         }
                       />
-                      <span>{a.name}</span>
-                      <span className="text-muted-foreground">
+                      <span className="min-w-0 break-words">{a.name}</span>
+                      <span className="shrink-0 text-muted-foreground">
                         ({formatBytes(a.size_bytes)})
                       </span>
                     </label>
@@ -428,23 +522,23 @@ export function ComposeEmailDialog({
 
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">Slanje</legend>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-10">
                   <input
                     type="radio"
                     name="email-mode"
                     checked={mode === "now"}
                     onChange={() => setMode("now")}
-                    className="accent-primary"
+                    className="size-4 shrink-0 accent-primary"
                   />
                   {isEdit ? "Pošalji što pre" : "Pošalji odmah"}
                 </label>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-10">
                   <input
                     type="radio"
                     name="email-mode"
                     checked={mode === "later"}
                     onChange={() => setMode("later")}
-                    className="accent-primary"
+                    className="size-4 shrink-0 accent-primary"
                   />
                   {isEdit ? "Zakaži za drugo vreme" : "Zakaži za kasnije"}
                 </label>
@@ -455,7 +549,7 @@ export function ComposeEmailDialog({
                       type="datetime-local"
                       value={scheduledAt}
                       min={toLocalInputValue(new Date())}
-                      onChange={(e) => setScheduledAt(e.target.value)}
+                      onChange={(e) => edited(setScheduledAt)(e.target.value)}
                       className="mt-1"
                     />
                     {suggestion && (
@@ -470,7 +564,7 @@ export function ComposeEmailDialog({
                         {suggestion.sameAsLast
                           ? "Kao prošli put"
                           : "Kao prošli put, sledeći radni dan"}
-                        : {format(suggestion.at, "dd.MM.yyyy. HH:mm")}
+                        : {formatDateTime(suggestion.at)}
                       </Button>
                     )}
                   </>
@@ -487,17 +581,16 @@ export function ComposeEmailDialog({
             </div>
 
             <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="outline">
-                  Otkaži
-                </Button>
-              </DialogClose>
+              <Button type="button" variant="outline" onClick={requestClose}>
+                Otkaži
+              </Button>
               <Button
                 onClick={handleSubmit}
                 disabled={
                   isPending ||
                   tooBig ||
-                  !to.trim() ||
+                  !address ||
+                  (block !== null && confirmedTo !== address) ||
                   !effectiveSubject.trim() ||
                   isEmptyHtml(body)
                 }
@@ -515,6 +608,32 @@ export function ComposeEmailDialog({
             </DialogFooter>
           </>
         )}
+
+        <DiscardDialog
+          open={confirming !== null}
+          title={
+            confirming?.kind === "template"
+              ? "Zameniti napisani tekst?"
+              : isEdit
+                ? "Odbaciti izmene mejla?"
+                : "Odbaciti mejl?"
+          }
+          description={
+            confirming?.kind === "template"
+              ? "Šablon zamenjuje naslov i ceo tekst poruke koji si napisao/la."
+              : isEdit
+                ? "Izmene nisu sačuvane. Mejl ostaje zakazan kakav je bio."
+                : "Mejl nije poslat ni zakazan. Ako zatvoriš, tekst je izgubljen."
+          }
+          action={confirming?.kind === "template" ? "Zameni" : "Odbaci"}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const current = confirming;
+            setConfirming(null);
+            if (current?.kind === "template") applyTemplate(current.value);
+            else onClose();
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

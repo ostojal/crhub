@@ -1,22 +1,27 @@
 import "server-only";
 
 import type { Database, EmailAccountRow } from "@/lib/database.types";
+import { formatDateTime, isoDay } from "@/lib/dates";
 import { decryptSecret } from "@/lib/email/crypto";
 import {
+  failedBeforeRequest,
   GMAIL_READONLY_SCOPE,
   GoogleAuthError,
   getThreadHeaders,
   mintAccessToken,
   sendGmailMessage,
+  type GmailSendResult,
 } from "@/lib/email/google";
 import { appendToSent, verifyImap, type ImapConfig } from "@/lib/email/imap";
 import { buildMimeMessage, type MimeMessage } from "@/lib/email/mime";
 import {
   sendSmtpRaw,
+  UNKNOWN_OUTCOME,
   verifySmtp,
   type ProviderSendResult,
   type SmtpConfig,
 } from "@/lib/email/smtp";
+import { managerIds, notify } from "@/lib/notifications";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomBytes } from "node:crypto";
 import { RAMP_START, RAMP_STEP } from "./constants";
@@ -91,14 +96,103 @@ export async function markAccountBroken(
   error: string,
 ): Promise<void> {
   tokenCache.delete(accountId);
-  await supabase
+  const { data } = await supabase
     .from("email_accounts")
     .update({
       status: "broken",
       last_error: error.slice(0, 500),
       updated_at: new Date().toISOString(),
     })
-    .eq("id", accountId);
+    .eq("id", accountId)
+    .neq("status", "broken")
+    .select("email, created_by")
+    .maybeSingle();
+
+  // Prazno = nalog je već bio obeležen, pa je i javljeno
+  if (!data) return;
+  await notify(
+    supabase,
+    [data.created_by, ...(await managerIds(supabase, ["admin"]))],
+    {
+      kind: "account",
+      title: `Nalog ${data.email} je prekinut`,
+      body: `Kampanje ne šalju sa njega dok ga ponovo ne povežeš. ${error}`,
+      href: "/kampanje/nalozi",
+      dedupeKey: `account:${accountId}:${isoDay()}`,
+    },
+  );
+}
+
+const PAUSE = {
+  // "Previše zahteva": svaki prerani pokušaj samo produžava ograničenje
+  rate: { minutes: 15, max: 12 * 60 },
+  // Server ne radi: proverava se češće, da slanje krene čim proradi
+  outage: { minutes: 5, max: 60 },
+} as const;
+// Posle ovoliko uzastopnih pauza javlja se i ljudima
+const NOTIFY_AFTER_PAUSES = 4;
+
+// Provajder ograničava slanje ili trenutno ne radi. Veza je ispravna, pa se
+// nalog ne gasi, nego pravi pauzu koja se svaki put udvostruči (do gornje
+// granice). Ako je Gmail rekao do kada, čeka se bar do tada. Prvi uspešan
+// mejl briše brojač. Vraća kraj pauze.
+export async function pauseAccount(
+  supabase: Client,
+  account: Pick<
+    EmailAccountRow,
+    "id" | "email" | "created_by" | "rate_limit_hits"
+  >,
+  reason: keyof typeof PAUSE,
+  error: string,
+  retryAt?: string | null,
+): Promise<string> {
+  const { minutes: base, max } = PAUSE[reason];
+  const minutes = Math.min(
+    base * 2 ** Math.min(account.rate_limit_hits, 10),
+    max,
+  );
+  const until = new Date(
+    Math.max(
+      Date.now() + minutes * 60_000,
+      retryAt ? new Date(retryAt).getTime() + 60_000 : 0,
+    ),
+  ).toISOString();
+
+  const label =
+    reason === "rate"
+      ? "Provajder privremeno ograničava slanje"
+      : "Server naloga trenutno ne radi";
+  const hits = account.rate_limit_hits + 1;
+
+  await supabase
+    .from("email_accounts")
+    .update({
+      rate_limit_hits: hits,
+      rate_limited_until: until,
+      next_available_at: until,
+      last_error:
+        `${label}, nastavlja se ${formatDateTime(until)} (${error})`.slice(
+          0,
+          500,
+        ),
+    })
+    .eq("id", account.id);
+
+  if (hits === NOTIFY_AFTER_PAUSES) {
+    await notify(
+      supabase,
+      [account.created_by, ...(await managerIds(supabase, ["admin"]))],
+      {
+        kind: "account",
+        title: `Nalog ${account.email} ne šalje`,
+        body: `${label} već ${hits} puta zaredom. Slanje se nastavlja samo, a leadovi čekaju. ${error}`,
+        href: "/kampanje/nalozi",
+        dedupeKey: `pause:${account.id}:${isoDay()}`,
+      },
+    );
+  }
+
+  return until;
 }
 
 function domainOf(email: string): string {
@@ -135,6 +229,7 @@ export async function sendFromAccount(
         ok: false,
         kind: error.code === "invalid_grant" ? "auth" : "temporary",
         error: error.message,
+        outage: true,
       };
     }
     return {
@@ -160,22 +255,34 @@ async function sendViaGmail(
     attachments: [],
   });
 
-  const result = await sendGmailMessage(
-    accessToken,
-    mime,
-    message.gmailThreadId ?? null,
-  );
+  let result: GmailSendResult;
+  try {
+    result = await sendGmailMessage(
+      accessToken,
+      mime,
+      message.gmailThreadId ?? null,
+    );
+  } catch (error) {
+    return failedBeforeRequest(error)
+      ? {
+          ok: false,
+          kind: "temporary",
+          error: "Gmail trenutno ne odgovara.",
+          outage: true,
+        }
+      : { ok: false, kind: "unknown", error: UNKNOWN_OUTCOME };
+  }
 
   if (!result.ok) {
-    const kind =
-      result.status === 401 || result.status === 403
-        ? "auth"
-        : result.status === 429 || result.status >= 500
-          ? "temporary"
-          : /invalid to header|recipient address/i.test(result.error)
-            ? "recipient"
-            : "other";
-    return { ok: false, kind, error: result.error };
+    // Istekao access token (npr. promenjena lozinka) ne sme da se pamti
+    if (result.kind === "auth") tokenCache.delete(account.id);
+    return {
+      ok: false,
+      kind: result.kind,
+      error: result.error,
+      retryAt: result.retryAt,
+      outage: result.kind === "temporary",
+    };
   }
 
   // Gmail menja Message-ID svojim; pravi se čita da bi se odgovor kasnije

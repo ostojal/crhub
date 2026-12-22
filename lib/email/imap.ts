@@ -16,7 +16,7 @@ export type ImapConfig = {
 };
 
 function client(config: ImapConfig): ImapFlow {
-  return new ImapFlow({
+  const imap = new ImapFlow({
     host: config.host,
     port: config.port,
     secure: config.secure,
@@ -28,6 +28,13 @@ function client(config: ImapConfig): ImapFlow {
     greetingTimeout: 10_000,
     socketTimeout: 30_000,
   });
+  // Prekid veze se javlja i kao "error" događaj. Bez slušaoca Node na njemu
+  // ruši ceo proces, pa jedan loš server obori slanje sa svih naloga. Sama
+  // greška stiže i kroz komandu koja je u toku (try/catch kod pozivaoca).
+  imap.on("error", (error: Error) => {
+    console.error(`[imap] ${config.host}: ${error.message}`);
+  });
+  return imap;
 }
 
 function describe(error: unknown): string {

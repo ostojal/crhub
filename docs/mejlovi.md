@@ -17,8 +17,13 @@ Sve se radi u **istom projektu** u kom već postoji OAuth klijent za prijavu.
    Ništa drugo se ne uključuje — bez service account-a, bez Pub/Sub-a.
 
 2. **OAuth consent screen**
-   - Dodaj scope `https://www.googleapis.com/auth/gmail.send` (Google ga
-     označava kao _sensitive_).
+   - Dodaj scope-ove `https://www.googleapis.com/auth/gmail.send` (_sensitive_)
+     i `https://www.googleapis.com/auth/gmail.metadata` (_restricted_; zaglavlja
+     u nitima poslatih mejlova, za prepoznavanje odgovora). Ako se koriste
+     nalozi za kampanje, treba i `https://www.googleapis.com/auth/gmail.readonly`
+     (_restricted_, vidi `docs/kampanje.md`).
+   - Kad se spisak dozvola promeni, uskladi i politiku privatnosti
+     (`app/privatnost/page.tsx`) i javnu početnu (`components/landing.tsx`).
    - **Objavi aplikaciju u Production** (dugme _Publish app_).
      ⚠️ Ovo je važno: u _Testing_ modu Google gasi refresh tokene posle 7 dana,
      pa bi svima veza pucala jednom nedeljno.
@@ -69,6 +74,9 @@ U SQL editoru pokreni redom:
    transakciji u kojoj je dodata.
 5. `db/projects.sql` — deli podatke po projektima (šabloni, prilozi, mejlovi i
    istorija dobijaju `project_id`). Vidi `docs/projekti.md`.
+6. `db/campaigns.sql` — kampanje i Inbox. Vidi `docs/kampanje.md`.
+7. `db/2026-12-1-status.sql`, pa **posebno** `db/2026-12-2-unapredjenja.sql`.
+   Vidi `docs/rad-u-crm.md`.
 
 Sve skripte su idempotentne.
 
@@ -186,8 +194,14 @@ select id, status, error, scheduled_at from public.emails           -- stanje ou
 - **„Gmail veza je istekla”** — korisnik je opozvao pristup ili je aplikacija
   ostala u _Testing_ modu. Veza se označi kao neispravna, a korisnik na
   `/mejlovi` dobija poziv da poveže nalog ponovo.
-- **Mejl u statusu „Neuspešan”** — razlog piše uz sam mejl. Nema automatskog
-  ponavljanja; mejl se sastavlja ponovo (svesna odluka, da se ne bi desilo
-  dvostruko slanje).
+- **Mejl u statusu „Neuspešan”** — razlog piše uz sam mejl, a kontakt dobija
+  status „Neuspelo”. Kad Gmail ne radi ili ima previše zahteva, mejl ostaje u
+  redu i šalje se ponovo sam (posle 2 minuta do 2 sata, odnosno 15 minuta do 12
+  sati). „Neuspešan” postaje tek kad svi pokušaji propadnu. Ako se ne zna da li
+  je mejl otišao, ne ponavlja se, da ne bi stigao dva puta.
+- **Mejl u statusu „Otkazan” sa razlogom** — pošiljaocu je u međuvremenu
+  ukinut pristup ili je kontakt u korpi. Proverava se u trenutku slanja.
+- **Adresa je blokirana** — uz status kontakta stoji oznaka, a kompozer traži
+  da se potvrdi „Pošalji svejedno”.
 - **Zakazani mejl kasni** — cron radi u minutnom ritmu, pa je odstupanje do
   ~1 minut normalno.

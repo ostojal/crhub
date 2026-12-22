@@ -1,8 +1,10 @@
 "use server";
 
+import { logAudit } from "@/lib/audit";
 import { sendFromAccount } from "@/lib/campaigns/accounts";
 import { loadBlocklist } from "@/lib/campaigns/blocklist";
 import {
+  CLOSED_CONTACT_STATUSES,
   MAX_CAMPAIGN_DAILY_LIMIT,
   MAX_DELAY_DAYS,
   MAX_IMPORT_ROWS,
@@ -12,11 +14,14 @@ import {
   MAX_VARIANTS,
 } from "@/lib/campaigns/constants";
 import {
-  BUILTIN_PLACEHOLDERS,
+  launchBlockers,
+  runPreflight,
+  type Preflight,
+} from "@/lib/campaigns/preflight";
+import {
   normalizeFieldKey,
   renderCampaignText,
   spintaxSeed,
-  usedPlaceholders,
 } from "@/lib/campaigns/render";
 import { isValidTimeZone } from "@/lib/campaigns/time";
 import { parseGender } from "@/lib/email/salutation";
@@ -31,18 +36,14 @@ import type {
   LeadStatus,
   StepVariant,
 } from "@/lib/database.types";
-import {
-  extractInlineImages,
-  htmlToText,
-  isEmptyHtml,
-  sanitizeEmailHtml,
-} from "@/lib/email/html";
+import { extractInlineImages, htmlToText, isEmptyHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import {
   restoreInlineImages,
   storeInlineImages,
 } from "@/lib/email/stored-images";
 import { matchesSearch } from "@/lib/search-text";
-import { fetchAll } from "@/lib/supabase/fetch-all";
+import { chunks, fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 import { cleanText, isId, isOneOf, normalizeEmail } from "@/lib/validate";
@@ -51,21 +52,12 @@ import { revalidatePath } from "next/cache";
 
 type Client = SupabaseClient<Database>;
 
-const CHUNK = 300;
 // Najviše kontakata koje filter "Dodaj iz kontakata" razmatra odjednom
 const MAX_FILTER_CONTACTS = 20_000;
 
 function revalidateCampaign(id?: number) {
   revalidatePath("/kampanje");
   if (id) revalidatePath(`/kampanje/${id}`);
-}
-
-function chunks<T>(items: T[], size = CHUNK): T[][] {
-  const result: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    result.push(items.slice(i, i + size));
-  }
-  return result;
 }
 
 type Access =
@@ -227,19 +219,29 @@ export async function updateCampaignSettings(
 
   if (error) return { ok: false, error: "Greška pri čuvanju podešavanja." };
 
-  // Nalozi: zameni ceo spisak
-  await supabase.from("campaign_accounts").delete().eq("campaign_id", id);
+  // Nalozi: prvo se dodaju novi, pa se tek onda brišu izostavljeni — greška na
+  // pola ne sme da ostavi kampanju bez ijednog naloga
   if (accountIds.length > 0) {
     const { error: linkError } = await supabase
       .from("campaign_accounts")
-      .insert(
+      .upsert(
         accountIds.map((accountId) => ({
           campaign_id: id,
           account_id: accountId,
         })),
+        { onConflict: "campaign_id,account_id", ignoreDuplicates: true },
       );
     if (linkError) return { ok: false, error: "Greška pri čuvanju naloga." };
   }
+  let unlink = supabase
+    .from("campaign_accounts")
+    .delete()
+    .eq("campaign_id", id);
+  if (accountIds.length > 0) {
+    unlink = unlink.not("account_id", "in", `(${accountIds.join(",")})`);
+  }
+  const { error: unlinkError } = await unlink;
+  if (unlinkError) return { ok: false, error: "Greška pri čuvanju naloga." };
 
   revalidateCampaign(id);
   return { ok: true, message: "Podešavanja su sačuvana." };
@@ -334,84 +336,39 @@ export async function saveCampaignSequence(
     });
   }
 
+  // Prvo se upisuju novi koraci preko starih, pa se brišu viškovi: ako veza
+  // pukne na pola, stari niz ne nestaje
+  const { error } = await supabase
+    .from("campaign_steps")
+    .upsert(rows, { onConflict: "campaign_id,position" });
+  if (error) return { ok: false, error: "Greška pri čuvanju niza." };
+
   const { error: deleteError } = await supabase
     .from("campaign_steps")
     .delete()
-    .eq("campaign_id", id);
+    .eq("campaign_id", id)
+    .gt("position", rows.length);
   if (deleteError) return { ok: false, error: "Greška pri čuvanju niza." };
-
-  const { error } = await supabase.from("campaign_steps").insert(rows);
-  if (error) return { ok: false, error: "Greška pri čuvanju niza." };
 
   revalidateCampaign(id);
   return { ok: true, message: "Niz mejlova je sačuvan." };
 }
 
-// Provera pre pokretanja — vraća spisak problema koje treba rešiti
-async function launchProblems(
-  supabase: Client,
-  campaign: CampaignRow,
-): Promise<string[]> {
-  const problems: string[] = [];
-
-  const [{ data: steps }, { data: links }, { count: leads }, customKeys] =
-    await Promise.all([
-      supabase
-        .from("campaign_steps")
-        .select("position, variants")
-        .eq("campaign_id", campaign.id)
-        .order("position"),
-      supabase
-        .from("campaign_accounts")
-        .select("email_accounts(status)")
-        .eq("campaign_id", campaign.id),
-      supabase
-        .from("campaign_leads")
-        .select("id", { count: "exact", head: true })
-        .eq("campaign_id", campaign.id)
-        .eq("status", "active"),
-      leadCustomKeys(supabase, campaign.id),
-    ]);
-
-  if (!steps?.length) problems.push("Niz nema nijedan korak.");
-  if (!links?.some((l) => l.email_accounts?.status === "active")) {
-    problems.push("Izaberi bar jedan ispravan nalog za slanje (Podešavanja).");
+// Pregled pre pokretanja: šta sprečava slanje i šta vredi proveriti
+export async function checkCampaignLaunch(
+  id: number,
+): Promise<{ ok: true; preflight: Preflight } | { ok: false; error: string }> {
+  const access = await campaignAccess(id);
+  if (!access.ok) return access;
+  try {
+    return {
+      ok: true,
+      preflight: await runPreflight(access.supabase, access.campaign),
+    };
+  } catch (error) {
+    console.error("[campaigns] Provera pre pokretanja:", error);
+    return { ok: false, error: "Provera nije uspela. Probaj ponovo." };
   }
-  if (!leads) problems.push("Kampanja nema nijednog leada u toku.");
-
-  const known = new Set([...BUILTIN_PLACEHOLDERS, ...customKeys]);
-  const unknown = new Set<string>();
-  for (const step of steps ?? []) {
-    for (const variant of step.variants) {
-      for (const key of [
-        ...usedPlaceholders(variant.subject),
-        ...usedPlaceholders(variant.body),
-      ]) {
-        if (!known.has(key)) unknown.add(key);
-      }
-    }
-  }
-  if (unknown.size > 0) {
-    problems.push(
-      `Nepoznati placeholderi: ${[...unknown].map((k) => `{{${k}}}`).join(", ")} — dodaj ih kao kolone u CSV ili im daj rezervnu vrednost ({{polje | tekst}}).`,
-    );
-  }
-
-  return problems;
-}
-
-async function leadCustomKeys(supabase: Client, campaignId: number) {
-  const { data } = await supabase
-    .from("campaign_leads")
-    .select("custom_fields")
-    .eq("campaign_id", campaignId)
-    .limit(500);
-
-  const keys = new Set<string>();
-  for (const row of data ?? []) {
-    for (const key of Object.keys(row.custom_fields ?? {})) keys.add(key);
-  }
-  return keys;
 }
 
 export async function setCampaignStatus(
@@ -423,8 +380,15 @@ export async function setCampaignStatus(
   const { supabase, campaign } = access;
 
   if (status === "active") {
-    const problems = await launchProblems(supabase, campaign);
-    if (problems.length > 0) return { ok: false, error: problems.join(" ") };
+    const { issues } = await launchBlockers(supabase, campaign);
+    if (issues.length > 0) {
+      return {
+        ok: false,
+        error: issues
+          .map((i) => [i.title, i.detail].filter(Boolean).join(" "))
+          .join(" "),
+      };
+    }
   }
 
   const { error } = await supabase
@@ -440,6 +404,14 @@ export async function setCampaignStatus(
     .eq("id", id);
 
   if (error) return { ok: false, error: "Greška pri promeni statusa." };
+
+  await logAudit(supabase, {
+    action: "campaign.status",
+    actor: access.me.email,
+    projectId: campaign.project_id,
+    subject: campaign.name,
+    details: { from: campaign.status, to: status },
+  });
 
   revalidateCampaign(id);
   return {
@@ -561,6 +533,7 @@ async function filterContacts(
     let query = supabase
       .from("contacts")
       .select("id, email, first_name, last_name, company, job_title, city")
+      .is("deleted_at", null)
       .not("email", "is", null)
       .neq("email", "");
     if (filter.category === "none") query = query.is("category", null);
@@ -754,6 +727,7 @@ export async function addContactIdsToCampaign(
     const { data } = await access.supabase
       .from("contacts")
       .select("id, email")
+      .is("deleted_at", null)
       .in("id", part);
     for (const c of data ?? []) {
       const email = normalizeEmail(c.email ?? "");
@@ -828,20 +802,36 @@ export async function importCampaignLeads(
   const emails = [...byEmail.keys()];
   const contactByEmail = new Map<string, number>();
 
+  // Greška u čitanju ne sme da se protumači kao "kontakt ne postoji" — uvoz bi
+  // napravio duplikate
   for (const part of chunks(emails, 150)) {
-    // Stariji kontakti umeju da imaju mejl sa velikim slovima
-    const variants = [
-      ...new Set([...part, ...part.map((e) => byEmail.get(e)?.email ?? e)]),
-    ];
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("contacts")
       .select("id, email")
-      .in("email", variants)
+      .is("deleted_at", null)
+      .in("email", part)
       .order("created_at", { ascending: true });
+    if (error) return { ok: false, error: "Greška pri čitanju kontakata." };
     for (const c of data ?? []) {
-      const key = c.email?.toLowerCase();
+      const key = c.email?.trim().toLowerCase();
       if (key && !contactByEmail.has(key)) contactByEmail.set(key, c.id);
     }
+  }
+  // Stariji kontakti umeju da imaju mejl sa velikim slovima ili razmakom, pa
+  // ih poređenje iznad ne nalazi
+  const irregular = await fetchAll((from, to) =>
+    supabase
+      .from("contacts")
+      .select("id, email")
+      .is("deleted_at", null)
+      .filter("email", "match", "[A-Z[:space:]]")
+      .order("id")
+      .range(from, to),
+  ).catch(() => null);
+  if (!irregular) return { ok: false, error: "Greška pri čitanju kontakata." };
+  for (const c of irregular) {
+    const key = c.email?.trim().toLowerCase();
+    if (key && !contactByEmail.has(key)) contactByEmail.set(key, c.id);
   }
 
   const missing = emails.filter((e) => !contactByEmail.has(e));
@@ -946,6 +936,8 @@ export async function updateCampaignLeads(
   if (ids.length === 0)
     return { ok: false, error: "Nije izabran nijedan lead." };
 
+  if (action === "restart") return restartLeads(access, ids);
+
   for (const part of chunks(ids)) {
     const base = supabase.from("campaign_leads");
     const { error } =
@@ -957,38 +949,124 @@ export async function updateCampaignLeads(
               .eq("campaign_id", id)
               .eq("status", "active")
               .in("id", part)
-          : action === "resume"
-            ? await base
-                .update({
-                  status: "active",
-                  next_send_at: new Date().toISOString(),
-                })
-                .eq("campaign_id", id)
-                .in("status", ["paused", "error"] as LeadStatus[])
-                .in("id", part)
-            : // Ponovo od prvog koraka (npr. posle ispravke adrese)
-              await base
-                .update({
-                  status: "active",
-                  next_step: 1,
-                  next_send_at: new Date().toISOString(),
-                  attempts: 0,
-                  last_error: null,
-                  account_id: null,
-                })
-                .eq("campaign_id", id)
-                .in("id", part);
+          : await base
+              .update({
+                status: "active",
+                next_send_at: new Date().toISOString(),
+                attempts: 0,
+                last_error: null,
+              })
+              .eq("campaign_id", id)
+              .in("status", ["paused", "error"] as LeadStatus[])
+              .in("id", part);
     if (error) return { ok: false, error: "Greška pri izmeni leadova." };
   }
 
   revalidateCampaign(id);
-  const labels: Record<LeadAction, string> = {
+  const labels: Record<Exclude<LeadAction, "restart">, string> = {
     pause: "Leadovi su pauzirani.",
     resume: "Leadovi su nastavljeni.",
     remove: "Leadovi su uklonjeni iz kampanje.",
-    restart: "Leadovi kreću ispočetka.",
   };
   return { ok: true, message: labels[action] };
+}
+
+// "Kreni ispočetka": lead ulazi u nov krug niza. Baza ne dozvoljava isti korak
+// dvaput u istom krugu (zaštita od duplog slanja), pa bez novog kruga nijedan
+// mejl ne bi ni otišao. Adresa se uzima ponovo sa kontakta — ispravka adrese je
+// najčešći razlog za ovo dugme.
+async function restartLeads(
+  access: Extract<Access, { ok: true }>,
+  ids: number[],
+): Promise<ActionResult> {
+  const { supabase, campaign } = access;
+  const failed = { ok: false as const, error: "Greška pri izmeni leadova." };
+
+  const blocklist = await loadBlocklist(supabase);
+  let restarted = 0;
+  let blocked = 0;
+  let closed = 0;
+
+  for (const part of chunks(ids)) {
+    const { data: leads, error } = await supabase
+      .from("campaign_leads")
+      .select("id, round, email, contact_id, contacts(email, deleted_at)")
+      .eq("campaign_id", campaign.id)
+      .in("id", part);
+    if (error) return failed;
+
+    const statuses = await getContactStatuses(
+      supabase,
+      campaign.project_id,
+      (leads ?? []).map((lead) => lead.contact_id),
+    );
+
+    const patch = {
+      status: "active" as const,
+      next_step: 1,
+      next_send_at: new Date().toISOString(),
+      last_sent_at: null,
+      replied_at: null,
+      attempts: 0,
+      last_error: null,
+      account_id: null,
+    };
+    // Leadovi sa istim krugom i istom adresom idu u jednom upitu
+    const byRound = new Map<number, number[]>();
+    const changed: { id: number; round: number; email: string }[] = [];
+
+    for (const lead of leads ?? []) {
+      if (lead.contacts?.deleted_at) continue;
+      const email = normalizeEmail(lead.contacts?.email ?? "") ?? lead.email;
+      const round = lead.round + 1;
+      if (email !== lead.email) changed.push({ id: lead.id, round, email });
+      else byRound.set(round, [...(byRound.get(round) ?? []), lead.id]);
+
+      restarted += 1;
+      const status = statuses.get(lead.contact_id)?.communication_status;
+      if (blocklist.has(email)) blocked += 1;
+      else if (
+        status &&
+        CLOSED_CONTACT_STATUSES.has(status) &&
+        (campaign.stop_on_reply || status !== "Dobijen odgovor")
+      ) {
+        closed += 1;
+      }
+    }
+
+    const results = await Promise.all([
+      ...[...byRound].map(([round, leadIds]) =>
+        supabase
+          .from("campaign_leads")
+          .update({ ...patch, round })
+          .in("id", leadIds),
+      ),
+      ...changed.map(({ id, round, email }) =>
+        supabase
+          .from("campaign_leads")
+          .update({ ...patch, round, email })
+          .eq("id", id),
+      ),
+    ]);
+    if (results.some((r) => r.error)) return failed;
+  }
+
+  if (restarted === 0) {
+    return { ok: false, error: "Kontakti izabranih leadova su u korpi." };
+  }
+
+  revalidateCampaign(campaign.id);
+  const notes = [`Ispočetka kreće: ${restarted}.`];
+  if (closed > 0) {
+    notes.push(
+      `Neće dobiti mejl jer kontakt već ima ishod u CRM-u (npr. „Dobijen odgovor”): ${closed}. Vrati im status ako ipak treba.`,
+    );
+  }
+  if (blocked > 0) notes.push(`Blokirana adresa: ${blocked}.`);
+  if (campaign.status !== "active") {
+    notes.push("Kampanja trenutno ne šalje — pokreni je.");
+  }
+  return { ok: true, message: notes.join(" ") };
 }
 
 // --- Probni mejl ---

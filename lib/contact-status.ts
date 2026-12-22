@@ -1,5 +1,7 @@
 import "server-only";
 
+import { logAudit } from "@/lib/audit";
+import { chunks } from "@/lib/supabase/fetch-all";
 import type {
   CommunicationStatus,
   Database,
@@ -16,10 +18,13 @@ export type StatusPatch = {
 // najnoviji; inače se ubacuje novi. Sva čitanja tretiraju najnoviji red kao
 // aktuelan. Isti kontakt ima odvojen status na svakom projektu — na DigiHack-u
 // može biti "Prihvaćeno", a na GreenTour-u "Nije kontaktiran".
-export async function setContactStatus(
+//
+// Jedino mesto u aplikaciji koje menja status, pa se ovde beleži i istorija
+// izmena (ko, sa čega, na šta).
+export async function setContactsStatus(
   supabase: SupabaseClient<Database>,
   projectId: number,
-  contactId: number,
+  contactIds: number[],
   patch: StatusPatch,
   updatedBy: string,
 ): Promise<boolean> {
@@ -30,37 +35,101 @@ export async function setContactStatus(
     return true;
   }
 
-  const { data: existing } = await supabase
-    .from("contact_status")
-    .select("id")
-    .eq("project_id", projectId)
-    .eq("contact_id", contactId)
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (existing) {
-    const { error } = await supabase
+  for (const part of chunks([...new Set(contactIds)])) {
+    const { data: rows, error: readError } = await supabase
       .from("contact_status")
-      .update({
-        ...patch,
-        updated_at: new Date().toISOString(),
-        updated_by: updatedBy,
-      })
-      .eq("id", existing.id);
+      .select("id, contact_id, communication_status, interest_tag")
+      .eq("project_id", projectId)
+      .in("contact_id", part)
+      .order("updated_at", { ascending: false });
+    if (readError) return false;
 
-    return !error;
+    const current = new Map<number, NonNullable<typeof rows>[number]>();
+    for (const row of rows ?? []) {
+      if (row.contact_id !== null && !current.has(row.contact_id)) {
+        current.set(row.contact_id, row);
+      }
+    }
+
+    const existing = [...current.values()].map((row) => row.id);
+    if (existing.length > 0) {
+      const { error } = await supabase
+        .from("contact_status")
+        .update({
+          ...patch,
+          updated_at: new Date().toISOString(),
+          updated_by: updatedBy,
+        })
+        .in("id", existing);
+      if (error) return false;
+    }
+
+    const missing = part.filter((id) => !current.has(id));
+    if (missing.length > 0) {
+      const { error } = await supabase.from("contact_status").insert(
+        missing.map((contactId) => ({
+          project_id: projectId,
+          contact_id: contactId,
+          communication_status: patch.communication_status ?? null,
+          interest_tag: patch.interest_tag ?? null,
+          updated_by: updatedBy,
+        })),
+      );
+      if (error) return false;
+    }
+
+    // Istek roka za follow up nije ničija izmena, a jednim prolazom pogodi i
+    // hiljade kontakata — zatrpao bi istoriju
+    if (
+      updatedBy === "sistem" &&
+      patch.communication_status === "Poslati follow up"
+    ) {
+      continue;
+    }
+
+    await logAudit(
+      supabase,
+      part.flatMap((contactId) => {
+        const before = current.get(contactId);
+        const details: Record<string, string | null> = {};
+        const from = before?.communication_status ?? "Nije kontaktiran";
+        if (
+          patch.communication_status !== undefined &&
+          patch.communication_status !== from
+        ) {
+          details.from = from;
+          details.to = patch.communication_status;
+        }
+        const tag = before?.interest_tag ?? null;
+        if (patch.interest_tag !== undefined && patch.interest_tag !== tag) {
+          details.tagFrom = tag;
+          details.tagTo = patch.interest_tag;
+        }
+        if (Object.keys(details).length === 0) return [];
+        return [
+          {
+            action: "status.change" as const,
+            actor: updatedBy,
+            projectId,
+            contactId,
+            details,
+          },
+        ];
+      }),
+    );
   }
 
-  const { error } = await supabase.from("contact_status").insert({
-    project_id: projectId,
-    contact_id: contactId,
-    communication_status: patch.communication_status ?? null,
-    interest_tag: patch.interest_tag ?? null,
-    updated_by: updatedBy,
-  });
+  return true;
+}
 
-  return !error;
+export async function setContactStatus(
+  supabase: SupabaseClient<Database>,
+  projectId: number,
+  contactId: number,
+  patch: StatusPatch,
+  updatedBy: string,
+): Promise<boolean> {
+  return setContactsStatus(supabase, projectId, [contactId], patch, updatedBy);
 }
 
 export type ContactStatusRow = {
@@ -69,7 +138,7 @@ export type ContactStatusRow = {
   updated_at: string;
 };
 
-// Aktuelan status za spisak kontakata, u jednom upitu. Koriste ga mesta gde
+// Aktuelan status za spisak kontakata. Koriste ga mesta gde
 // bi status inače stigao kroz dvostruko ugnežđen select (kontakt unutar
 // dodele ili unutar mejla) — PostgREST tamo traži filter po punoj putanji,
 // pa je odvojen upit i jasniji i sigurniji.
@@ -81,22 +150,28 @@ export async function getContactStatuses(
   const byContact = new Map<number, ContactStatusRow>();
   if (contactIds.length === 0) return byContact;
 
-  const { data } = await supabase
-    .from("contact_status")
-    .select("contact_id, communication_status, interest_tag, updated_at")
-    .eq("project_id", projectId)
-    .in("contact_id", [...new Set(contactIds)])
-    .order("updated_at", { ascending: false });
+  const parts = await Promise.all(
+    chunks([...new Set(contactIds)]).map((part) =>
+      supabase
+        .from("contact_status")
+        .select("contact_id, communication_status, interest_tag, updated_at")
+        .eq("project_id", projectId)
+        .in("contact_id", part)
+        .order("updated_at", { ascending: false }),
+    ),
+  );
 
-  // Redovi stižu opadajuće po updated_at, pa je prvi viđeni za kontakt
-  // ujedno i aktuelan
-  for (const row of data ?? []) {
-    if (row.contact_id === null || byContact.has(row.contact_id)) continue;
-    byContact.set(row.contact_id, {
-      communication_status: row.communication_status,
-      interest_tag: row.interest_tag,
-      updated_at: row.updated_at,
-    });
+  for (const { data } of parts) {
+    // Redovi stižu opadajuće po updated_at, pa je prvi viđeni za kontakt
+    // ujedno i aktuelan
+    for (const row of data ?? []) {
+      if (row.contact_id === null || byContact.has(row.contact_id)) continue;
+      byContact.set(row.contact_id, {
+        communication_status: row.communication_status,
+        interest_tag: row.interest_tag,
+        updated_at: row.updated_at,
+      });
+    }
   }
 
   return byContact;

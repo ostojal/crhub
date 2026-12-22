@@ -52,7 +52,7 @@ export function ProjectSwitcher({
           disabled={isPending}
           aria-label={`Projekat: ${label}`}
         >
-          <span className="max-w-32 truncate">{label}</span>
+          <span className="max-w-24 truncate sm:max-w-32">{label}</span>
           <ChevronsUpDownIcon data-icon="inline-end" />
         </Button>
       </DropdownMenuTrigger>

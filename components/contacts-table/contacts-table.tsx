@@ -5,6 +5,7 @@ import {
   flexRender,
   getCoreRowModel,
   PaginationState,
+  RowSelectionState,
   SortingState,
   Updater,
   useReactTable,
@@ -17,6 +18,8 @@ import {
 } from "@/components/contacts/contact-form-dialog";
 import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
 import { ContactToolsMenu } from "@/components/contacts/contact-tools-menu";
+import { BlockedBadge } from "@/components/contacts/blocked-badge";
+import { ContactCard } from "@/components/contacts/contact-card";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { ImportContactsDialog } from "@/components/contacts/import-contacts-dialog";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
@@ -25,9 +28,7 @@ import {
   LogInteractionDialog,
 } from "@/components/interactions/log-interaction-dialog";
 import { CategoryBadge } from "@/components/category-badge";
-import { CopyButton } from "@/components/copy-button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { MobileCard, MobileField } from "@/components/ui/mobile-list";
+import { SelectionBar } from "@/components/selection-bar";
 import {
   Table,
   TableBody,
@@ -42,13 +43,13 @@ import {
   type ContactCategory,
   type Role,
 } from "@/lib/constants";
-import { formatPhoneNumber } from "@/lib/format";
-import { format } from "date-fns";
+import { CONTACTS_PAGE_SIZE } from "@/lib/contacts/page-size";
+import { MAX_BULK, TOO_MANY } from "@/lib/contacts/bulk";
+import { formatDate } from "@/lib/dates";
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
   FilterIcon,
-  NotebookTextIcon,
   PencilIcon,
   PlusIcon,
   XIcon,
@@ -56,6 +57,7 @@ import {
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 import type { Row } from "@tanstack/react-table";
 import { Button } from "../ui/button";
 import {
@@ -88,6 +90,7 @@ import {
   contactName,
   type ContactRow,
   getAssigneeName,
+  HIDDEN_BY_DEFAULT,
 } from "./columns";
 import { ContactActions, type ContactActionHandlers } from "./contact-actions";
 import { ContactBulkActions } from "./contact-bulk-actions";
@@ -122,8 +125,6 @@ function toEditable(contact: ContactRow): ContactEditable {
   };
 }
 
-// Mobilni prikaz jednog kontakta — sve u jednom pogledu, bez horizontalnog
-// skrolovanja tabele.
 function ContactMobileCard({
   row,
   viewer,
@@ -136,92 +137,39 @@ function ContactMobileCard({
   categories: ContactCategory[];
 }) {
   const contact = row.original;
-  const assignee = getAssigneeName(contact);
-  const status = contact.contact_status?.[0]?.communication_status;
   const category = categories.find((c) => c.value === contact.category);
+  const assignee = getAssigneeName(contact);
 
   return (
-    <MobileCard className="space-y-2">
-      <div className="flex items-start gap-2">
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label="Izaberi kontakt"
-          className="mt-1"
-        />
-        <div className="min-w-0 flex-1">
-          <span className="flex items-center gap-2">
-            <Link
-              href={`/contacts/${contact.id}`}
-              className="font-medium underline-offset-4 hover:underline"
-            >
-              {contactName(contact)}
-            </Link>
-            {contact.notes && (
-              <NotebookTextIcon className="size-4 shrink-0 text-muted-foreground" />
-            )}
-          </span>
-        </div>
-        <ContactActions contact={contact} viewer={viewer} handlers={handlers} />
-      </div>
-
-      <div className="border-t pt-2">
-        {contact.company && (
-          <MobileField label="Kompanija">
-            <Link
-              href={`/firme/${encodeURIComponent(contact.company)}`}
-              className="underline-offset-4 hover:underline"
-            >
-              {contact.company}
-            </Link>
-          </MobileField>
-        )}
-        {contact.job_title && (
-          <MobileField label="Pozicija">{contact.job_title}</MobileField>
-        )}
-        {category && (
-          <MobileField label="Kategorija">
-            <CategoryBadge category={category} />
-          </MobileField>
-        )}
-        {contact.email && (
-          <MobileField label="Email">
-            <span className="inline-flex items-center gap-1">
-              {contact.email}
-              <CopyButton value={contact.email} label="Email" />
-            </span>
-          </MobileField>
-        )}
-        {contact.phone && (
-          <MobileField label="Telefon">
-            <span className="inline-flex items-center gap-1">
-              {formatPhoneNumber(contact.phone)}
-              <CopyButton value={contact.phone} label="Telefon" />
-            </span>
-          </MobileField>
-        )}
-        <MobileField label="Status">
+    <ContactCard
+      contact={contact}
+      name={contactName(contact)}
+      selected={row.getIsSelected()}
+      onSelect={(value) => row.toggleSelected(value)}
+      companyLink
+      badges={
+        <>
           <StatusPicker
             contactId={contact.id}
-            status={status}
+            status={contact.contact_status?.[0]?.communication_status}
             pending={contact.email_pending}
           />
-        </MobileField>
-        {contact.created_at && (
-          <MobileField label="Dodat">
-            {format(contact.created_at, "dd.MM.yyyy.")}
-          </MobileField>
-        )}
-        <MobileField label="Dodeljeno">{assignee ?? "—"}</MobileField>
-        {contact.notes && (
-          <MobileField label="Beleška">
-            <span className="whitespace-pre-wrap normal-case">
-              {contact.notes}
-            </span>
-          </MobileField>
-        )}
-      </div>
-    </MobileCard>
+          <BlockedBadge reason={contact.email_blocked} />
+          {category && <CategoryBadge category={category} />}
+        </>
+      }
+      meta={[
+        assignee ? `Dodeljeno: ${assignee}` : "Nije dodeljeno",
+        contact.created_at && `dodat ${formatDate(contact.created_at)}`,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      menu={
+        <ContactActions contact={contact} viewer={viewer} handlers={handlers} />
+      }
+      onCompose={() => handlers.onCompose(contact)}
+      onLog={() => handlers.onLog(contact)}
+    />
   );
 }
 
@@ -236,7 +184,7 @@ export function ContactsTable({
   const router = useRouter();
   const isAdmin = viewer === "admin";
   const pagesCount = useMemo(
-    () => Math.ceil(contactsCount / 25),
+    () => Math.max(1, Math.ceil(contactsCount / CONTACTS_PAGE_SIZE)),
     [contactsCount],
   );
 
@@ -245,10 +193,7 @@ export function ContactsTable({
   const defaultSort = useMemo(() => ({ id: "company", desc: false }), []);
 
   const searchParams = useSearchParams();
-  const page = useMemo(
-    () => (searchParams.get("page") ? parseInt(searchParams.get("page")!) : 1),
-    [searchParams],
-  );
+  const page = Math.max(1, parseInt(searchParams.get("page") ?? "1") || 1);
   const searchQuery = searchParams.get("q") ?? "";
   const urlSortingState = useMemo(() => {
     const sort = searchParams.get("sort");
@@ -259,12 +204,15 @@ export function ContactsTable({
 
   const [paginationState, setPaginationState] = useState<PaginationState>({
     pageIndex: page - 1,
-    pageSize: 25,
+    pageSize: CONTACTS_PAGE_SIZE,
   });
   const [sortingState, setSortingState] =
     useState<SortingState>(urlSortingState);
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
-  const [rowSelection, setRowSelection] = useState({});
+  const [columnVisibility, setColumnVisibility] =
+    useState<VisibilityState>(HIDDEN_BY_DEFAULT);
+  // Izabrani kontakti po ID-u, zajedno sa podacima: ostaju izabrani i kad se
+  // promeni strana, redosled, pretraga ili filter, iako tada nisu u tabeli
+  const [selected, setSelected] = useState<Record<string, ContactRow>>({});
   const [searchValue, setSearchValue] = useState(searchQuery);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [isSearching, startSearch] = useTransition();
@@ -307,6 +255,13 @@ export function ContactsTable({
       onEditStatus: (contact) => setStatusTarget([contact]),
       onLog: (contact) =>
         setLogTarget([{ id: contact.id, name: contactName(contact) }]),
+      // Obrisan kontakt ne sme da ostane u izboru za grupne akcije
+      onDeleted: (contact) =>
+        setSelected((current) => {
+          const next = { ...current };
+          delete next[contact.id];
+          return next;
+        }),
     }),
     [],
   );
@@ -328,10 +283,6 @@ export function ContactsTable({
       typeof updater === "function" ? updater(paginationState) : updater;
 
     setPaginationState(newState);
-
-    // todo: allow selection across pages
-    // todo: persist?
-    setRowSelection({}); // reset row selection when page changes
 
     const params = new URLSearchParams(searchParams);
 
@@ -390,9 +341,41 @@ export function ContactsTable({
     return () => clearTimeout(handle);
   }, [searchValue, searchParams, router]);
 
+  const rowSelection = useMemo<RowSelectionState>(
+    () => Object.fromEntries(Object.keys(selected).map((id) => [id, true])),
+    [selected],
+  );
+
+  const handleSelectionChange = (updater: Updater<RowSelectionState>) => {
+    const next =
+      typeof updater === "function" ? updater(rowSelection) : updater;
+    const result: Record<string, ContactRow> = {};
+    for (const id of Object.keys(next)) {
+      if (!next[id]) continue;
+      const contact = selected[id] ?? data.find((row) => String(row.id) === id);
+      if (contact) result[id] = contact;
+    }
+    if (Object.keys(result).length > MAX_BULK) {
+      toast.error(TOO_MANY);
+      return;
+    }
+    setSelected(result);
+  };
+
+  // Za kontakte koji su na ovoj strani uzimaju se sveži podaci, ne oni iz
+  // trenutka kad su izabrani
+  const selectedContacts = useMemo(() => {
+    const fresh = new Map(data.map((row) => [row.id, row]));
+    return Object.values(selected).map((row) => fresh.get(row.id) ?? row);
+  }, [selected, data]);
+  const clearSelection = () => setSelected({});
+
   const table = useReactTable({
     data,
     columns,
+    // Bez ovoga je izbor vezan za redni broj reda, pa se na drugoj strani
+    // izaberu pogrešni kontakti
+    getRowId: (row) => String(row.id),
     getCoreRowModel: getCoreRowModel(),
     manualPagination: true,
 
@@ -406,7 +389,7 @@ export function ContactsTable({
 
     onColumnVisibilityChange: setColumnVisibility,
 
-    onRowSelectionChange: setRowSelection,
+    onRowSelectionChange: handleSelectionChange,
 
     state: {
       pagination: paginationState,
@@ -431,7 +414,6 @@ export function ContactsTable({
     else params.delete(key);
 
     params.delete("page");
-    setRowSelection({});
     router.push(`?${params.toString()}`);
   };
 
@@ -439,7 +421,6 @@ export function ContactsTable({
     const params = new URLSearchParams(searchParams);
     for (const key of ["category", "status", "assignee"]) params.delete(key);
     params.delete("page");
-    setRowSelection({});
     router.push(`?${params.toString()}`);
   };
 
@@ -470,7 +451,7 @@ export function ContactsTable({
   ].filter((f) => !!f);
 
   return (
-    <div className="space-y-1 overflow-hidden">
+    <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput
           inputRef={searchInputRef}
@@ -645,32 +626,36 @@ export function ContactsTable({
         </div>
       )}
 
-      <div className="mt-2 flex min-h-8 flex-wrap items-end justify-between gap-2">
-        <p className="text-end text-sm text-muted-foreground">
-          Prikazano {table.getRowModel().rows.length} od {contactsCount} redova
-          {table.getFilteredSelectedRowModel().rows.length > 0 &&
-            ` (izabrano ${table.getFilteredSelectedRowModel().rows.length})`}
-          .
+      <div className="mt-2 flex min-h-8 items-end">
+        <p className="text-sm text-muted-foreground">
+          {contactsCount === 0
+            ? "Nema kontakata"
+            : `${(page - 1) * CONTACTS_PAGE_SIZE + 1}–${(page - 1) * CONTACTS_PAGE_SIZE + data.length} od ${contactsCount}`}
         </p>
-
-        {table.getFilteredSelectedRowModel().rows.length > 0 && (
-          <ContactBulkActions
-            contacts={table
-              .getFilteredSelectedRowModel()
-              .rows.map((x) => x.original)}
-            viewer={viewer}
-            campaigns={campaigns}
-            onAssign={(contacts) => setAssignTarget({ kind: "bulk", contacts })}
-            onEditStatus={setStatusTarget}
-            onLog={(contacts) =>
-              setLogTarget(
-                contacts.map((c) => ({ id: c.id, name: contactName(c) })),
-              )
-            }
-            onDone={() => table.resetRowSelection()}
-          />
-        )}
       </div>
+
+      <SelectionBar
+        count={selectedContacts.length}
+        hidden={
+          selectedContacts.length -
+          table.getRowModel().rows.filter((row) => row.getIsSelected()).length
+        }
+        onClear={clearSelection}
+      >
+        <ContactBulkActions
+          contacts={selectedContacts}
+          viewer={viewer}
+          campaigns={campaigns}
+          onAssign={(contacts) => setAssignTarget({ kind: "bulk", contacts })}
+          onEditStatus={setStatusTarget}
+          onLog={(contacts) =>
+            setLogTarget(
+              contacts.map((c) => ({ id: c.id, name: contactName(c) })),
+            )
+          }
+          onDone={clearSelection}
+        />
+      </SelectionBar>
 
       <div className="space-y-3 md:hidden">
         {table.getRowModel().rows?.length ? (
@@ -687,55 +672,63 @@ export function ContactsTable({
             ))
         ) : (
           <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
-            No results.
+            Nema kontakata za ovu pretragu.
           </div>
         )}
       </div>
 
-      <Table className="hidden rounded-md border md:table">
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                return (
-                  <TableHead key={header.id} className="px-4">
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </TableHead>
-                );
-              })}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows?.length ? (
-            table.getRowModel().rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-state={row.getIsSelected() && "selected"}
-              >
-                {/* Bez `capitalize`: vrednosti se prikazuju tačno onako kako
-                    su unete u bazu */}
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id} className="px-4">
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
+      <div className="hidden overflow-hidden rounded-md border md:block">
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => {
+                  return (
+                    <TableHead key={header.id} className="px-3">
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
+                    </TableHead>
+                  );
+                })}
               </TableRow>
-            ))
-          ) : (
-            <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
-                No results.
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows?.length ? (
+              table.getRowModel().rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={row.getIsSelected() && "selected"}
+                >
+                  {/* Bez `capitalize`: vrednosti se prikazuju tačno onako kako
+                    su unete u bazu */}
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id} className="px-3">
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length}
+                  className="h-24 text-center"
+                >
+                  Nema kontakata za ovu pretragu.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
 
       <Pagination className="mt-4">
         <PaginationContent>
@@ -752,7 +745,6 @@ export function ContactsTable({
             <PaginationPrevious
               disabled={!table.getCanPreviousPage()}
               onClick={() => table.previousPage()}
-              text="Prev"
             />
           </PaginationItem>
 
@@ -803,8 +795,8 @@ export function ContactsTable({
         assignees={assignees}
         onClose={() => setAssignTarget(null)}
         onSuccess={() => {
+          if (assignTarget?.kind === "bulk") clearSelection();
           setAssignTarget(null);
-          table.resetRowSelection();
         }}
       />
 
@@ -830,9 +822,9 @@ export function ContactsTable({
         <LogInteractionDialog
           key={logTarget.map((c) => c.id).join(",")}
           contacts={logTarget}
-          onClose={() => {
-            if (logTarget.length > 1) table.resetRowSelection();
-            setLogTarget(null);
+          onClose={() => setLogTarget(null)}
+          onSaved={() => {
+            if (logTarget.length > 1) clearSelection();
           }}
         />
       )}
@@ -866,9 +858,9 @@ export function ContactsTable({
               ? (statusTarget[0].contact_status?.[0]?.interest_tag ?? null)
               : undefined
           }
-          onClose={() => {
-            if (statusTarget.length > 1) table.resetRowSelection();
-            setStatusTarget(null);
+          onClose={() => setStatusTarget(null)}
+          onSaved={() => {
+            if (statusTarget.length > 1) clearSelection();
           }}
         />
       )}

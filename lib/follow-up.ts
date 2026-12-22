@@ -1,34 +1,19 @@
 import "server-only";
 
 import { NOT_NOTE_FILTER, SEND_WEEKDAYS } from "@/lib/constants";
-import { getContactStatuses, setContactStatus } from "@/lib/contact-status";
+import { getContactStatuses, setContactsStatus } from "@/lib/contact-status";
 import type { CurrentUser } from "@/lib/dal";
 import type { CommunicationStatus, Database } from "@/lib/database.types";
+import { isoDay } from "@/lib/dates";
+import { chunks, fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Client = SupabaseClient<Database>;
 
-// Ista zaštita od neograničenog čitanja kao u lib/analytics.ts
-const ROW_LIMIT = 5000;
-
-// Tim radi po beogradskom vremenu, a server po UTC-u; bez ovoga bi mejl
-// poslat u 23:30 pao u pogrešan dan
-const TZ = "Europe/Belgrade";
-
-const dateFormatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TZ,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-// "2026-07-30" — kalendarski datum u Beogradu. Dalji račun ide nad ovakvim
-// stringovima, čime otpada sva aritmetika sa pomeranjem sata i letnjim
-// računanjem vremena.
-export function belgradeDate(value: Date | string): string {
-  return dateFormatter.format(new Date(value));
-}
+// Podsetnici rade za projekte do 5000 kontakata, a svaki kontakt može da ima
+// više mejlova i poziva
+const ROW_LIMIT = 30_000;
 
 function isoWeekday(day: string): number {
   // Ponoć UTC nad čistim datumom — nema pomeranja koje bi promenilo dan
@@ -54,13 +39,13 @@ export function addWorkingDays(day: string, count: number): string {
 
 // Da li je od poslednjeg kontaktiranja prošlo dovoljno radnih dana
 export function isDue(lastAt: string, days: number, now = new Date()): boolean {
-  return addWorkingDays(belgradeDate(lastAt), days) <= belgradeDate(now);
+  return addWorkingDays(isoDay(lastAt), days) <= isoDay(now);
 }
 
 // Koliko je radnih dana prošlo — služi samo za prikaz ("poslat pre 3 radna dana")
 export function workingDaysSince(lastAt: string, now = new Date()): number {
-  const today = belgradeDate(now);
-  const cursor = new Date(`${belgradeDate(lastAt)}T00:00:00Z`);
+  const today = isoDay(now);
+  const cursor = new Date(`${isoDay(lastAt)}T00:00:00Z`);
   let count = 0;
 
   for (;;) {
@@ -123,24 +108,11 @@ export type FollowUpQueue = {
   call: FollowUpItem[];
 };
 
-type ContactData = {
-  id: number;
-  first_name: string | null;
-  last_name: string | null;
-  company: string | null;
-  email: string | null;
-  phone: string | null;
-};
-
 type LastContact = {
   contact_id: number;
   lastAt: string;
   status: CommunicationStatus | null;
-  contact: ContactData;
 };
-
-const CONTACT_SELECT =
-  "contacts(id, first_name, last_name, company, email, phone)";
 
 // Ručno evidentirana kontaktiranja ulaze u follow up tek od uvođenja
 // podsetnika. Starija istorija se namerno ne budi — inače bi svima odjednom
@@ -157,85 +129,91 @@ async function loadLastContacts(
   projectId: number,
   userId?: number,
 ): Promise<LastContact[]> {
-  const emails = supabase
-    .from("emails")
-    .select(`contact_id, sent_at, ${CONTACT_SELECT}`)
-    .eq("project_id", projectId)
-    .eq("status", "sent")
-    .not("contact_id", "is", null)
-    .not("sent_at", "is", null)
-    .order("sent_at", { ascending: false })
-    .limit(ROW_LIMIT);
-
-  // Beleška nije kontaktiranje, pa ne pomera rok za follow up
-  const interactions = supabase
-    .from("interactions")
-    .select(`contact_id, created_at, ${CONTACT_SELECT}`)
-    .eq("project_id", projectId)
-    .not("contact_id", "is", null)
-    .or(NOT_NOTE_FILTER)
-    .gte("created_at", MANUAL_ANCHOR_SINCE)
-    .order("created_at", { ascending: false })
-    .limit(ROW_LIMIT);
-
-  if (userId !== undefined) {
-    emails.eq("user_id", userId);
-    interactions.eq("user_id", userId);
-  }
-
-  const [emailsRes, interactionsRes] = await Promise.all([
-    emails,
-    interactions,
+  const [emails, interactions] = await Promise.all([
+    fetchAll((from, to) => {
+      const query = supabase
+        .from("emails")
+        .select("contact_id, sent_at")
+        .eq("project_id", projectId)
+        .eq("status", "sent")
+        .not("contact_id", "is", null)
+        .not("sent_at", "is", null);
+      if (userId !== undefined) query.eq("user_id", userId);
+      return query.order("id", { ascending: false }).range(from, to);
+    }, ROW_LIMIT),
+    // Beleška nije kontaktiranje, pa ne pomera rok za follow up
+    fetchAll((from, to) => {
+      const query = supabase
+        .from("interactions")
+        .select("contact_id, created_at")
+        .eq("project_id", projectId)
+        .not("contact_id", "is", null)
+        .or(NOT_NOTE_FILTER)
+        .gte("created_at", MANUAL_ANCHOR_SINCE);
+      if (userId !== undefined) query.eq("user_id", userId);
+      return query.order("id", { ascending: false }).range(from, to);
+    }, ROW_LIMIT),
   ]);
 
-  const byContact = new Map<number, LastContact>();
-
-  const consider = (
-    contactId: number | null,
-    at: string | null,
-    contact: ContactData | null,
-  ) => {
-    if (contactId === null || !at || !contact) return;
-
-    const existing = byContact.get(contactId);
-    if (existing && existing.lastAt >= at) return;
-
-    byContact.set(contactId, {
-      contact_id: contactId,
-      lastAt: at,
-      // Popunjava se ispod, jednim upitom za sve kontakte
-      status: null,
-      contact,
-    });
+  const lastAt = new Map<number, string>();
+  const consider = (contactId: number | null, at: string | null) => {
+    if (contactId === null || !at) return;
+    const existing = lastAt.get(contactId);
+    if (!existing || existing < at) lastAt.set(contactId, at);
   };
+  for (const row of emails) consider(row.contact_id, row.sent_at);
+  for (const row of interactions) consider(row.contact_id, row.created_at);
 
-  for (const row of emailsRes.data ?? []) {
-    consider(row.contact_id, row.sent_at, row.contacts);
-  }
-  for (const row of interactionsRes.data ?? []) {
-    consider(row.contact_id, row.created_at, row.contacts);
-  }
-
-  // Status se dohvata posebno: ugnežđen unutar kontakta koji je i sam
-  // ugnežđen u mejl, tražio bi filter po punoj putanji da ne bi pokupio i
-  // statuse sa drugih projekata
   // Kontakte koje trenutno vodi kampanja ne treba ručno follow up-ovati —
   // kampanja sama šalje naredne korake. Kad se niz završi bez odgovora,
   // kontakt se ovde ponovo pojavljuje (npr. za poziv).
   const inCampaign = await contactsInRunningCampaigns(supabase, projectId, [
-    ...byContact.keys(),
+    ...lastAt.keys(),
   ]);
-  for (const contactId of inCampaign) byContact.delete(contactId);
+  for (const contactId of inCampaign) lastAt.delete(contactId);
 
   const statuses = await getContactStatuses(supabase, projectId, [
-    ...byContact.keys(),
+    ...lastAt.keys(),
   ]);
 
-  for (const row of byContact.values()) {
-    row.status = statuses.get(row.contact_id)?.communication_status ?? null;
-  }
+  return [...lastAt].map(([contactId, at]) => ({
+    contact_id: contactId,
+    lastAt: at,
+    status: statuses.get(contactId)?.communication_status ?? null,
+  }));
+}
 
-  return [...byContact.values()];
+type ContactData = {
+  id: number;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  mobile_phone: string | null;
+};
+
+// Podaci kontakata koji stvarno idu na listu; obrisani (u korpi) otpadaju
+async function loadContacts(
+  supabase: Client,
+  contactIds: number[],
+): Promise<Map<number, ContactData>> {
+  const results = await Promise.all(
+    chunks(contactIds).map((part) =>
+      supabase
+        .from("contacts")
+        .select(
+          "id, first_name, last_name, company, email, phone, mobile_phone",
+        )
+        .is("deleted_at", null)
+        .in("id", part),
+    ),
+  );
+  const contacts = new Map<number, ContactData>();
+  for (const { data } of results) {
+    for (const row of data ?? []) contacts.set(row.id, row);
+  }
+  return contacts;
 }
 
 async function contactsInRunningCampaigns(
@@ -255,29 +233,34 @@ async function contactsInRunningCampaigns(
   const campaignIds = (campaigns ?? []).map((c) => c.id);
   if (campaignIds.length === 0) return result;
 
-  for (let i = 0; i < contactIds.length; i += 300) {
-    const { data } = await supabase
-      .from("campaign_leads")
-      .select("contact_id")
-      .in("campaign_id", campaignIds)
-      .in("status", ["active", "paused"])
-      .in("contact_id", contactIds.slice(i, i + 300));
-    for (const row of data ?? []) result.add(row.contact_id);
+  // Od leadova ka kontaktima: njih u toku je najčešće manje nego kontakata
+  const leads = await fetchAll(
+    (from, to) =>
+      supabase
+        .from("campaign_leads")
+        .select("contact_id")
+        .in("campaign_id", campaignIds)
+        .in("status", ["active", "paused"])
+        .order("id")
+        .range(from, to),
+    ROW_LIMIT,
+  );
+  const wanted = new Set(contactIds);
+  for (const row of leads) {
+    if (wanted.has(row.contact_id)) result.add(row.contact_id);
   }
 
   return result;
 }
 
-function toItem(row: LastContact): FollowUpItem {
+function toItem(row: LastContact, contact: ContactData): FollowUpItem {
   return {
     contactId: row.contact_id,
     name:
-      [row.contact.first_name, row.contact.last_name]
-        .filter(Boolean)
-        .join(" ") || "—",
-    company: row.contact.company || null,
-    email: row.contact.email || null,
-    phone: row.contact.phone || null,
+      [contact.first_name, contact.last_name].filter(Boolean).join(" ") || "—",
+    company: contact.company || null,
+    email: contact.email || null,
+    phone: contact.phone || contact.mobile_phone || null,
     lastContactAt: row.lastAt,
     workingDaysAgo: workingDaysSince(row.lastAt),
   };
@@ -334,16 +317,21 @@ export async function getFollowUpQueue(
     callCandidates,
   );
 
-  const byOldest = (a: LastContact, b: LastContact) =>
-    a.lastAt.localeCompare(b.lastAt);
+  const calls = callCandidates.filter((row) => !called.has(row.contact_id));
 
-  return {
-    followUp: followUp.sort(byOldest).map(toItem),
-    call: callCandidates
-      .filter((row) => !called.has(row.contact_id))
-      .sort(byOldest)
-      .map(toItem),
-  };
+  const contacts = await loadContacts(
+    supabase,
+    [...followUp, ...calls].map((row) => row.contact_id),
+  );
+  const toItems = (items: LastContact[]) =>
+    items
+      .sort((a, b) => a.lastAt.localeCompare(b.lastAt))
+      .flatMap((row) => {
+        const contact = contacts.get(row.contact_id);
+        return contact ? [toItem(row, contact)] : [];
+      });
+
+  return { followUp: toItems(followUp), call: toItems(calls) };
 }
 
 async function findCalledSince(
@@ -359,24 +347,27 @@ async function findCalledSince(
     rows[0].lastAt,
   );
 
-  const { data } = await supabase
-    .from("interactions")
-    .select("contact_id, created_at")
-    .eq("project_id", projectId)
-    .eq("user_id", userId)
-    .eq("type", "poziv")
-    .in(
-      "contact_id",
-      rows.map((row) => row.contact_id),
-    )
-    .gte("created_at", oldest);
+  const calls = await fetchAll(
+    (from, to) =>
+      supabase
+        .from("interactions")
+        .select("contact_id, created_at")
+        .eq("project_id", projectId)
+        .eq("user_id", userId)
+        .eq("type", "poziv")
+        .not("contact_id", "is", null)
+        .gte("created_at", oldest)
+        .order("id")
+        .range(from, to),
+    ROW_LIMIT,
+  );
 
   const lastAtByContact = new Map(
     rows.map((row) => [row.contact_id, row.lastAt]),
   );
 
   const called = new Set<number>();
-  for (const call of data ?? []) {
+  for (const call of calls) {
     if (call.contact_id === null) continue;
     const lastAt = lastAtByContact.get(call.contact_id);
     if (lastAt && call.created_at >= lastAt) called.add(call.contact_id);
@@ -404,20 +395,25 @@ export async function promoteDueFollowUps(): Promise<{ promoted: number }> {
   for (const project of projects ?? []) {
     const rows = await loadLastContacts(supabase, project.id);
 
-    for (const row of rows) {
-      if (row.status !== "Poslato") continue;
-      if (!isDue(row.lastAt, settings.followUpDays)) continue;
+    const due = rows
+      .filter(
+        (row) =>
+          row.status === "Poslato" && isDue(row.lastAt, settings.followUpDays),
+      )
+      .map((row) => row.contact_id);
+    if (due.length === 0) continue;
 
-      const ok = await setContactStatus(
-        supabase,
-        project.id,
-        row.contact_id,
-        { communication_status: "Poslati follow up" },
-        "sistem",
-      );
-
-      if (ok) promoted += 1;
-    }
+    // Bez kontakata u korpi
+    const existing = await loadContacts(supabase, due);
+    const ids = due.filter((id) => existing.has(id));
+    const ok = await setContactsStatus(
+      supabase,
+      project.id,
+      ids,
+      { communication_status: "Poslati follow up" },
+      "sistem",
+    );
+    if (ok) promoted += ids.length;
   }
 
   return { promoted };

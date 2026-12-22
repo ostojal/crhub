@@ -154,6 +154,13 @@ pojavljuje samo jednom.
   mejlove i newslettere (vidi odeljak 6).
 - **Praćenje otvaranja** i **klikova** — podrazumevano isključeno.
 
+### Provera pre pokretanja
+
+„Pokreni kampanju” prvo otvori proveru. Zaustavljaju je greške (nema naloga,
+teksta ili leadova). Upozorava na prazna polja bez rezervne vrednosti,
+duplikate, blokirane adrese i na domen bez SPF, DKIM ili DMARC zapisa. Sa
+upozorenjima kampanja može da krene.
+
 ## 4. Kako slanje radi
 
 Cron se budi svakog minuta. Za svaku aktivnu kampanju čiji je prozor za
@@ -176,8 +183,14 @@ Greške:
   „Neisporučivo”, adresa ide na listu blokiranih;
 - pogrešna lozinka ili opozvan pristup → nalog „Veza prekinuta”, njegovi
   leadovi čekaju;
-- privremena greška (mreža, limit provajdera) → novi pokušaj kasnije; posle 3
-  neuspeha lead dobija status „Greška” i može se nastaviti ručno.
+- **previše zahteva** (limit provajdera) → nalog pravi pauzu od 15 minuta, pa
+  duplo dužu svaki sledeći put, najviše 12 sati. Ako Gmail kaže do kada, čeka
+  se bar do tada;
+- **server ne radi** → pauza od 5 minuta, pa duplo duža, najviše 1 sat.
+
+Pauza se vidi na kartici naloga. Dok traje, leadovi čekaju, pokušaji im se ne
+troše, a kampanja nastavlja sama. Posle četvrte uzastopne pauze stiže
+obaveštenje.
 
 Dvostruko slanje istog koraka je onemogućeno i na nivou baze.
 
@@ -193,6 +206,13 @@ Kad stigne odgovor:
 - niz za taj lead staje (status „Odgovorio”);
 - kontakt u CRM-u dobija status „Dobijen odgovor” i belešku u istoriji;
 - poruka se pojavljuje u **Inbox-u**.
+
+Čitanje kreće od poslednjeg **uspešnog** čitanja. Ako Gmail satima ne radi,
+odgovori koji su stigli u međuvremenu se pokupe kad proradi.
+
+Obaveštenje da isporuka **kasni** ne menja ništa: server i dalje pokušava.
+Lead postaje „Neisporučivo”, a kontakt „Neuspelo”, tek kad stigne konačno
+odbijanje. Na listu blokiranih ide samo adresa koja ne postoji.
 
 Automatski odgovori („van kancelarije”) se prepoznaju posebno i po
 podrazumevanom podešavanju ne prekidaju niz. Bounce poruke označavaju lead

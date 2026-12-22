@@ -30,7 +30,7 @@ export function ContactAdminActions({
 
   return (
     <>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-1">
         {canEditContact && (
           <Button variant="outline" onClick={() => setDialog("edit")}>
             <PencilIcon data-icon="inline-start" />

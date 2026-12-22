@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import type { Metadata } from "next";
 import { SessionProvider } from "next-auth/react";
 import { Roboto, Roboto_Slab } from "next/font/google";
+import { headers } from "next/headers";
 import Navbar from "../components/navbar";
 import "./globals.css";
 
@@ -17,7 +18,7 @@ const roboto = Roboto({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   // Mora da se poklapa sa imenom aplikacije na Google OAuth consent screen-u
-  title: APP_NAME,
+  title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description:
     "Interni CRM alat za vođenje poslovnih kontakata, raspodelu posla u timu i komunikaciju sa kontaktima.",
 
@@ -36,11 +37,14 @@ export const metadata: Metadata = {
   manifest: "/site.webmanifest",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Skripta za temu je inline, pa joj treba nonce iz CSP-a (proxy.ts)
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html
       lang="sr-Latn"
@@ -60,6 +64,7 @@ export default function RootLayout({
             defaultTheme="system"
             enableSystem
             disableTransitionOnChange
+            nonce={nonce}
           >
             {/* Tastaturom se odmah stiže do sadržaja, bez prolaska kroz meni */}
             <a

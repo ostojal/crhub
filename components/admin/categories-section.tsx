@@ -71,7 +71,7 @@ function ColorPicker({
           aria-checked={value === color}
           onClick={() => onChange(color)}
           className={cn(
-            "rounded-full border px-2 py-0.5 text-xs font-medium transition-shadow",
+            "rounded-full border px-2 py-0.5 text-xs font-medium transition-shadow pointer-coarse:px-3 pointer-coarse:py-2",
             CATEGORY_STYLES[color],
             value === color && "ring-2 ring-ring ring-offset-1",
           )}

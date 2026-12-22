@@ -19,7 +19,7 @@ import {
   type EmailDetails,
 } from "@/lib/actions/emails";
 import { EMAIL_STATUS_LABELS, type EmailStatus } from "@/lib/constants";
-import { format } from "date-fns";
+import { formatDateTime } from "@/lib/dates";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -51,8 +51,7 @@ const STATUS_VARIANT: Record<
 };
 
 function whenLabel(email: EmailListItem): string {
-  const date = email.sent_at ?? email.scheduled_at;
-  return format(date, "dd.MM.yyyy. HH:mm");
+  return formatDateTime(email.sent_at ?? email.scheduled_at);
 }
 
 export function EmailsList({ emails }: { emails: EmailListItem[] }) {
@@ -111,11 +110,13 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
 
   return (
     <>
-      <div className="space-y-3 md:hidden">
+      <div className="space-y-3 lg:hidden">
         {emails.map((email) => (
           <MobileCard key={email.id} className="space-y-2">
             <div className="flex items-start justify-between gap-3">
-              <span className="min-w-0 font-medium">{recipient(email)}</span>
+              <span className="min-w-0 font-medium break-words">
+                {recipient(email)}
+              </span>
               <Badge variant={STATUS_VARIANT[email.status]}>
                 {EMAIL_STATUS_LABELS[email.status]}
               </Badge>
@@ -130,7 +131,9 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
             </div>
 
             {email.error && (
-              <p className="text-xs text-destructive">{email.error}</p>
+              <p className="text-sm break-words text-destructive">
+                {email.error}
+              </p>
             )}
 
             <div className="flex flex-wrap gap-2">
@@ -170,7 +173,7 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
         ))}
       </div>
 
-      <div className="hidden overflow-hidden rounded-md border md:block">
+      <div className="hidden overflow-hidden rounded-md border lg:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -184,7 +187,7 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
           <TableBody>
             {emails.map((email) => (
               <TableRow key={email.id}>
-                <TableCell className="px-4">
+                <TableCell className="max-w-64 px-4 break-words whitespace-normal">
                   <div className="flex flex-col">
                     <span className="font-medium">{recipient(email)}</span>
                     <span className="text-xs text-muted-foreground">
@@ -196,12 +199,12 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
                   {email.subject}
                 </TableCell>
                 <TableCell className="px-4">
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col items-start gap-1">
                     <Badge variant={STATUS_VARIANT[email.status]}>
                       {EMAIL_STATUS_LABELS[email.status]}
                     </Badge>
                     {email.error && (
-                      <span className="text-xs text-destructive">
+                      <span className="max-w-64 text-xs break-words whitespace-normal text-destructive">
                         {email.error}
                       </span>
                     )}

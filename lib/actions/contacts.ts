@@ -6,7 +6,17 @@ import {
   INTEREST_TAGS,
   type ContactCategory,
 } from "@/lib/constants";
-import { setContactStatus } from "@/lib/contact-status";
+import { logAudit } from "@/lib/audit";
+import { setContactsStatus } from "@/lib/contact-status";
+import { MAX_BULK } from "@/lib/contacts/bulk";
+import { contactChanges } from "@/lib/contacts/changes";
+import {
+  contactLabel,
+  purgeContacts,
+  restoreContacts,
+  trashContacts,
+} from "@/lib/contacts/trash";
+import { plural } from "@/lib/dates";
 import { checkProjectRole, checkRole } from "@/lib/dal";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
@@ -112,6 +122,7 @@ function revalidateContactPaths(contactId?: number) {
   // Strana firme prikazuje iste kontakte; firma se pri izmeni može i
   // promeniti, pa se osvežavaju sve
   revalidatePath("/firme/[company]", "page");
+  revalidatePath("/firme");
 }
 
 export async function createContact(
@@ -124,9 +135,21 @@ export async function createContact(
   if (!parsed.ok) return parsed;
 
   const supabase = createClient();
-  const { error } = await supabase.from("contacts").insert(parsed.row);
+  const { data, error } = await supabase
+    .from("contacts")
+    .insert(parsed.row)
+    .select("id")
+    .single();
 
-  if (error) return { ok: false, error: "Greška pri dodavanju kontakta." };
+  if (error || !data) {
+    return { ok: false, error: "Greška pri dodavanju kontakta." };
+  }
+  await logAudit(supabase, {
+    action: "contact.create",
+    actor: me.email,
+    contactId: data.id,
+    subject: contactLabel(parsed.row),
+  });
 
   revalidateContactPaths();
   return { ok: true, message: "Kontakt je dodat." };
@@ -218,6 +241,7 @@ export async function importContacts(
         .select(
           "id, first_name, last_name, company, job_title, email, phone, mobile_phone, city, category, notes, gender, vocative",
         )
+        .is("deleted_at", null)
         .order("id")
         .range(from, to),
     );
@@ -349,6 +373,14 @@ export async function importContacts(
     if (error) return { ok: false, error: "Greška pri dopuni kontakata." };
   }
 
+  if (inserts.length + updates.length > 0) {
+    await logAudit(supabase, {
+      action: "contact.import",
+      actor: me.email,
+      details: { created: inserts.length, updated: updates.length },
+    });
+  }
+
   revalidateContactPaths();
   return {
     ok: true,
@@ -371,15 +403,35 @@ export async function setContactSalutation(
   if (!isId(contactId)) return { ok: false, error: "Nepoznat kontakt." };
 
   const supabase = createClient();
+  const { data: before } = await supabase
+    .from("contacts")
+    .select("*")
+    .eq("id", contactId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!before) return { ok: false, error: "Kontakt više ne postoji." };
+
+  const patch = {
+    gender: parseGender(input.gender),
+    vocative: cleanText(input.vocative, 100),
+  };
   const { error } = await supabase
     .from("contacts")
-    .update({
-      gender: parseGender(input.gender),
-      vocative: cleanText(input.vocative, 100),
-    })
+    .update(patch)
     .eq("id", contactId);
 
   if (error) return { ok: false, error: "Greška pri čuvanju oslovljavanja." };
+
+  const changes = contactChanges(before, patch);
+  if (changes.length > 0) {
+    await logAudit(supabase, {
+      action: "contact.update",
+      actor: me.email,
+      contactId,
+      subject: contactLabel(before),
+      details: { changes },
+    });
+  }
 
   revalidateContactPaths(contactId);
   revalidatePath("/kampanje/[id]", "page");
@@ -399,6 +451,14 @@ export async function updateContact(
   if (!parsed.ok) return parsed;
 
   const supabase = createClient();
+  const { data: before } = await supabase
+    .from("contacts")
+    .select("*")
+    .eq("id", contactId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!before) return { ok: false, error: "Kontakt više ne postoji." };
+
   const { error } = await supabase
     .from("contacts")
     .update(parsed.row)
@@ -406,15 +466,26 @@ export async function updateContact(
 
   if (error) return { ok: false, error: "Greška pri izmeni kontakta." };
 
+  const changes = contactChanges(before, parsed.row);
+  if (changes.length > 0) {
+    await logAudit(supabase, {
+      action: "contact.update",
+      actor: me.email,
+      contactId,
+      subject: contactLabel({ ...before, ...parsed.row }),
+      details: { changes },
+    });
+  }
+
   revalidateContactPaths(contactId);
   return { ok: true, message: "Kontakt je izmenjen." };
 }
 
 export type ContactDeleteImpact =
-  | { ok: true; interactions: number; assigned: boolean }
+  | { ok: true; interactions: number; assigned: boolean; scheduled: number }
   | { ok: false; error: string };
 
-// Read helper za dijalog brisanja: šta se sve briše zajedno sa kontaktom.
+// Read helper za dijalog brisanja: šta kontakt nosi sa sobom u korpu.
 // Kontakt je zajednički za sve projekte, pa se broji istorija sa svih.
 export async function getContactDeleteImpact(
   contactId: number,
@@ -426,7 +497,7 @@ export async function getContactDeleteImpact(
 
   const supabase = createClient();
 
-  const [interactionsRes, assignmentsRes] = await Promise.all([
+  const [interactionsRes, assignmentsRes, scheduledRes] = await Promise.all([
     supabase
       .from("interactions")
       .select("id", { count: "exact", head: true })
@@ -435,124 +506,124 @@ export async function getContactDeleteImpact(
       .from("assignments")
       .select("id", { count: "exact", head: true })
       .eq("contact_id", contactId),
+    supabase
+      .from("emails")
+      .select("id", { count: "exact", head: true })
+      .eq("contact_id", contactId)
+      .eq("status", "scheduled"),
   ]);
 
   return {
     ok: true,
     interactions: interactionsRes.count ?? 0,
     assigned: (assignmentsRes.count ?? 0) > 0,
+    scheduled: scheduledRes.count ?? 0,
   };
 }
 
-export async function deleteContact(contactId: number): Promise<ActionResult> {
-  const me = await checkRole("admin");
-  if (!me) return { ok: false, error: NO_PERMISSION };
-
-  if (!isId(contactId)) return { ok: false, error: "Nepoznat kontakt." };
-
-  const supabase = createClient();
-
-  // Prvo deca (nema kaskadnog brisanja u šemi), pa sam kontakt. Kontakt je
-  // zajednički, pa nestaje sa svih projekata odjednom.
-  for (const table of [
-    "interactions",
-    "assignments",
-    "contact_status",
-  ] as const) {
-    const { error } = await supabase
-      .from(table)
-      .delete()
-      .eq("contact_id", contactId);
-
-    if (error) return { ok: false, error: "Greška pri brisanju kontakta." };
-  }
-
-  const { error } = await supabase
-    .from("contacts")
-    .delete()
-    .eq("id", contactId);
-
-  if (error) return { ok: false, error: "Greška pri brisanju kontakta." };
-
-  revalidateContactPaths(contactId);
-  return { ok: true, message: "Kontakt je obrisan." };
+function revalidateTrash() {
+  revalidateContactPaths();
+  revalidatePath("/contacts/[id]", "page");
+  revalidatePath("/admin/korpa");
+  revalidatePath("/mejlovi");
 }
 
-const MAX_BULK = 25;
-
-// Prvo deca (nema kaskadnog brisanja u šemi), pa sami kontakti. Kontakti su
-// zajednički, pa nestaju sa svih projekata odjednom.
-async function removeContacts(contactIds: number[]): Promise<boolean> {
-  const supabase = createClient();
-
-  for (const table of [
-    "interactions",
-    "assignments",
-    "contact_status",
-  ] as const) {
-    const { error } = await supabase
-      .from(table)
-      .delete()
-      .in("contact_id", contactIds);
-
-    if (error) return false;
-  }
-
-  const { error } = await supabase
-    .from("contacts")
-    .delete()
-    .in("id", contactIds);
-
-  return !error;
+function validIds(contactIds: number[], max: number): boolean {
+  return (
+    Array.isArray(contactIds) &&
+    contactIds.length > 0 &&
+    contactIds.length <= max &&
+    contactIds.every(isId)
+  );
 }
 
+// Brisanje prebacuje kontakte u korpu. Kontakti su zajednički, pa nestaju sa
+// svih projekata odjednom.
 export async function deleteContacts(
   contactIds: number[],
 ): Promise<ActionResult> {
   const me = await checkRole("admin");
   if (!me) return { ok: false, error: NO_PERMISSION };
-
-  if (
-    !Array.isArray(contactIds) ||
-    contactIds.length === 0 ||
-    contactIds.length > MAX_BULK ||
-    !contactIds.every(isId)
-  ) {
+  if (!validIds(contactIds, MAX_BULK)) {
     return { ok: false, error: "Neispravan izbor kontakata." };
   }
 
-  if (!(await removeContacts(contactIds))) {
+  let count: number;
+  try {
+    count = await trashContacts(createClient(), contactIds, me.email);
+  } catch {
     return { ok: false, error: "Greška pri brisanju kontakata." };
   }
 
-  revalidateContactPaths();
-  return { ok: true, message: `Obrisano kontakata: ${contactIds.length}.` };
+  revalidateTrash();
+  return {
+    ok: true,
+    message:
+      contactIds.length === 1
+        ? "Kontakt je prebačen u korpu."
+        : `Prebačeno u korpu: ${count} ${plural(count, "kontakt", "kontakta", "kontakata")}.`,
+  };
 }
 
-// Masovno brisanje iz alata (po mejl adresama, provera domena). Pretraživač
-// šalje id-jeve u delovima od najviše DELETE_CHUNK.
+export async function deleteContact(contactId: number): Promise<ActionResult> {
+  return deleteContacts([contactId]);
+}
 
-export async function deleteContactsChunk(
+export async function restoreDeletedContacts(
   contactIds: number[],
 ): Promise<ActionResult> {
   const me = await checkRole("admin");
   if (!me) return { ok: false, error: NO_PERMISSION };
-
-  if (
-    !Array.isArray(contactIds) ||
-    contactIds.length === 0 ||
-    contactIds.length > DELETE_CHUNK ||
-    !contactIds.every(isId)
-  ) {
+  if (!validIds(contactIds, MAX_BULK)) {
     return { ok: false, error: "Neispravan izbor kontakata." };
   }
 
-  if (!(await removeContacts(contactIds))) {
-    return { ok: false, error: "Greška pri brisanju kontakata." };
+  let count: number;
+  try {
+    count = await restoreContacts(createClient(), contactIds, me.email);
+  } catch {
+    return { ok: false, error: "Greška pri vraćanju kontakata." };
   }
 
-  revalidateContactPaths();
-  return { ok: true };
+  revalidateTrash();
+  return {
+    ok: true,
+    message: `Vraćeno: ${count} ${plural(count, "kontakt", "kontakta", "kontakata")}. Otkazani mejlovi i kampanje ostaju zaustavljeni.`,
+  };
+}
+
+export async function purgeDeletedContacts(
+  contactIds: number[],
+): Promise<ActionResult> {
+  const me = await checkRole("admin");
+  if (!me) return { ok: false, error: NO_PERMISSION };
+  if (!validIds(contactIds, MAX_BULK)) {
+    return { ok: false, error: "Neispravan izbor kontakata." };
+  }
+
+  let count: number;
+  try {
+    count = await purgeContacts(createClient(), contactIds, me.email);
+  } catch {
+    return { ok: false, error: "Greška pri trajnom brisanju." };
+  }
+
+  revalidateTrash();
+  return {
+    ok: true,
+    message: `Trajno obrisano: ${count} ${plural(count, "kontakt", "kontakta", "kontakata")}.`,
+  };
+}
+
+// Masovno brisanje iz alata (po mejl adresama, provera domena). Pretraživač
+// šalje id-jeve u delovima od najviše DELETE_CHUNK.
+export async function deleteContactsChunk(
+  contactIds: number[],
+): Promise<ActionResult> {
+  if (Array.isArray(contactIds) && contactIds.length > DELETE_CHUNK) {
+    return { ok: false, error: "Neispravan izbor kontakata." };
+  }
+  return deleteContacts(contactIds);
 }
 
 // Menja status jednog ili više kontakata. `interestTag === undefined` znači
@@ -568,12 +639,7 @@ export async function updateContactsStatus(
   if (!ctx.ok) return ctx;
   const { user: me, project } = ctx;
 
-  if (
-    !Array.isArray(contactIds) ||
-    contactIds.length === 0 ||
-    contactIds.length > MAX_BULK ||
-    !contactIds.every(isId)
-  ) {
+  if (!validIds(contactIds, MAX_BULK)) {
     return { ok: false, error: "Neispravan izbor kontakata." };
   }
   if (!isOneOf(status, COMMUNICATION_STATUSES)) {
@@ -589,25 +655,20 @@ export async function updateContactsStatus(
 
   const supabase = createClient();
 
-  for (const contactId of contactIds) {
-    const statusOk = await setContactStatus(
-      supabase,
-      project.id,
-      contactId,
-      {
-        communication_status: status,
-        ...(interestTag !== undefined && { interest_tag: interestTag }),
-      },
-      me.email,
-    );
-
-    if (!statusOk) return { ok: false, error: "Greška pri izmeni statusa." };
-  }
+  const statusOk = await setContactsStatus(
+    supabase,
+    project.id,
+    contactIds,
+    {
+      communication_status: status,
+      ...(interestTag !== undefined && { interest_tag: interestTag }),
+    },
+    me.email,
+  );
+  if (!statusOk) return { ok: false, error: "Greška pri izmeni statusa." };
 
   revalidateContactPaths();
-  for (const contactId of contactIds) {
-    revalidatePath(`/contacts/${contactId}`);
-  }
+  revalidatePath("/contacts/[id]", "page");
 
   return {
     ok: true,

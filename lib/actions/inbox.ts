@@ -1,18 +1,16 @@
 "use server";
 
 import { sendFromAccount } from "@/lib/campaigns/accounts";
+import { findBlocked } from "@/lib/campaigns/blocklist";
 import { INBOX_LABELS } from "@/lib/campaigns/constants";
 import { scheduleLeadFollowUp } from "@/lib/campaigns/lead-schedule";
 import { COMMUNICATION_STATUSES, MAX_BODY_CHARS } from "@/lib/constants";
 import { setContactStatus } from "@/lib/contact-status";
 import { checkRole, type CurrentUser } from "@/lib/dal";
+import { formatDateTime } from "@/lib/dates";
 import type { InboxLabel, InboxMessageRow } from "@/lib/database.types";
-import {
-  extractInlineImages,
-  htmlToText,
-  isEmptyHtml,
-  sanitizeEmailHtml,
-} from "@/lib/email/html";
+import { extractInlineImages, htmlToText, isEmptyHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { replySubject } from "@/lib/email/reply";
 import { claimEmail, sendClaimedEmail } from "@/lib/email/send";
 import {
@@ -200,6 +198,8 @@ export async function scheduleInboxFollowUp(
 export async function replyToInboxMessage(
   id: number,
   bodyHtml: string,
+  // Pošiljalac je video upozorenje da je adresa blokirana i ipak šalje
+  allowBlocked = false,
 ): Promise<ActionResult> {
   const loaded = await loadMessage(id);
   if (!loaded.ok) return loaded;
@@ -212,6 +212,15 @@ export async function replyToInboxMessage(
   if (isEmptyHtml(html)) return { ok: false, error: "Napiši poruku." };
   if (!message.project_id) {
     return { ok: false, error: "Poruka nije vezana za projekat." };
+  }
+  if (allowBlocked !== true) {
+    const blocked = await findBlocked(supabase, [message.from_email]);
+    if (blocked.size > 0) {
+      return {
+        ok: false,
+        error: "Adresa je na listi blokiranih. Osveži stranu i potvrdi slanje.",
+      };
+    }
   }
 
   const { data: original } = message.email_id
@@ -258,6 +267,17 @@ export async function replyToInboxMessage(
     const claimed = await claimEmail(supabase, email.id);
     if (!claimed) return { ok: false, error: "Mejl je već u slanju." };
     const result = await sendClaimedEmail(supabase, claimed);
+    if (!result.ok && result.retryAt) {
+      await supabase
+        .from("inbox_messages")
+        .update({ is_read: true })
+        .eq("id", id);
+      revalidateInbox();
+      return {
+        ok: true,
+        message: `Odgovor još nije otišao (${result.error}) Ostaje u redu, a sledeći pokušaj je ${formatDateTime(result.retryAt)}.`,
+      };
+    }
     if (!result.ok) return { ok: false, error: result.error };
   } else {
     const { data: account } = await supabase
@@ -300,8 +320,15 @@ export async function replyToInboxMessage(
         account.provider === "gmail" ? message.gmail_thread_id : null,
     });
 
-    if (!result.ok)
-      return { ok: false, error: `Slanje nije uspelo: ${result.error}` };
+    if (!result.ok) {
+      return {
+        ok: false,
+        error:
+          result.kind === "rate" || result.kind === "temporary"
+            ? `${result.error} Poruka nije poslata; pokušaj ponovo za nekoliko minuta. Tekst je ostao u polju.`
+            : `Slanje nije uspelo: ${result.error}`,
+      };
+    }
 
     const now = new Date().toISOString();
     await supabase.from("emails").insert({

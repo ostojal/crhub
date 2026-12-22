@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import Link from "next/link";
 import { Button } from "../ui/button";
-import { type ContactRow } from "./columns";
+import { contactName, type ContactRow } from "./columns";
 
 // Sve akcije stoje odmah u traci — bez međukoraka kroz meni, jer se traka i
 // tako pojavljuje tek kad postoji izbor
@@ -100,8 +100,13 @@ export function ContactBulkActions({
     });
   };
 
+  // Izbor može da obuhvati i kontakte sa drugih strana, pa se pre brisanja
+  // navodi ko je u njemu
+  const names = contacts.slice(0, 5).map(contactName).join(", ");
+  const rest = contacts.length - 5;
+
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <>
       <Button
         size="sm"
         variant="outline"
@@ -185,27 +190,27 @@ export function ContactBulkActions({
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>
-                  Da li ste sigurni da želite da obrišete {contacts.length}{" "}
-                  kontakata?
+                  Prebaciti u korpu izabrane kontakte ({contacts.length})?
                 </AlertDialogTitle>
 
                 <AlertDialogDescription>
-                  Ova akcija je nepovratna. Svi izabrani kontakti će biti trajno
-                  obrisani iz baze podataka bez mogućnosti vraćanja, zajedno sa
-                  istorijom kontaktiranja i dodelama.
+                  {names}
+                  {rest > 0 && ` i još ${rest}`}. Nestaju iz lista na svim
+                  projektima, a zakazani mejlovi im se otkazuju. Mogu da se
+                  vrate iz korpe (Podešavanja → Korpa).
                 </AlertDialogDescription>
               </AlertDialogHeader>
 
               <AlertDialogFooter>
                 <AlertDialogCancel>Odustani</AlertDialogCancel>
                 <AlertDialogAction onClick={handleDelete} disabled={isPending}>
-                  Obriši
+                  Prebaci u korpu
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
         </>
       )}
-    </div>
+    </>
   );
 }

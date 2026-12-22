@@ -48,7 +48,7 @@ export default async function AdminProjectsPage() {
   );
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-8">
+    <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">Projekti</h1>
       <p className="mb-6 text-sm text-foreground/60">
         Svaki projekat ima svoje dodele, statuse, istoriju kontaktiranja i

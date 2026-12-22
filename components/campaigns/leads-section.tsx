@@ -68,8 +68,9 @@ import {
   type Gender,
 } from "@/lib/email/salutation";
 import type { LeadStatus } from "@/lib/database.types";
+import { SelectionBar } from "@/components/selection-bar";
 import { cn } from "@/lib/utils";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDateTime, formatRelative, plural } from "@/lib/dates";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -79,6 +80,7 @@ import {
   UserPlusIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { readCsvFile } from "@/lib/read-csv-file";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -119,9 +121,7 @@ const ACTION_LABELS: Record<LeadAction, string> = {
 function nextSendLabel(lead: LeadItem): string {
   if (lead.status !== "active" || !lead.nextSendAt) return "—";
   const at = new Date(lead.nextSendAt);
-  return at.getTime() <= Date.now()
-    ? "u sledećem krugu"
-    : formatDistanceToNow(at, { addSuffix: true });
+  return at.getTime() <= Date.now() ? "u sledećem krugu" : formatRelative(at);
 }
 
 // Koliko redova CSV-a ide u jedan poziv servera (limit tela zahteva je 1 MB)
@@ -177,14 +177,25 @@ export function LeadsSection({
     return `/kampanje/${campaignId}?${sp.toString()}`;
   };
 
-  // Izbor važi samo za trenutno prikazanu stranicu
-  const leadIdsKey = leads.map((l) => l.id).join(",");
-  useEffect(() => {
-    setSelected(new Set());
-  }, [leadIdsKey]);
-
-  const allSelected =
-    leads.length > 0 && leads.every((l) => selected.has(l.id));
+  // Izbor je po ID-u leada i ostaje kad se promeni strana ili filter
+  const selectedHere = leads.filter((l) => selected.has(l.id)).length;
+  const allSelected = leads.length > 0 && selectedHere === leads.length;
+  const selectAll = (
+    <Checkbox
+      aria-label="Izaberi sve na stranici"
+      checked={allSelected || (selectedHere > 0 && "indeterminate")}
+      onCheckedChange={(v) =>
+        setSelected((current) => {
+          const next = new Set(current);
+          for (const lead of leads) {
+            if (v === true) next.add(lead.id);
+            else next.delete(lead.id);
+          }
+          return next;
+        })
+      }
+    />
+  );
 
   const toggle = (id: number, on: boolean) =>
     setSelected((current) => {
@@ -220,8 +231,8 @@ export function LeadsSection({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={cn("space-y-4", selected.size > 0 && "max-md:pb-28")}>
+      <div className="flex flex-wrap items-center gap-2 max-sm:*:[button]:flex-1">
         <Button onClick={() => setDialog("contacts")}>
           <UserPlusIcon />
           Dodaj iz kontakata
@@ -272,30 +283,31 @@ export function LeadsSection({
         ))}
       </nav>
 
-      {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 p-2 text-sm">
-          <span className="px-1">Izabrano: {selected.size}</span>
-          {(["pause", "resume", "restart"] as const).map((action) => (
-            <Button
-              key={action}
-              size="sm"
-              variant="outline"
-              disabled={isPending}
-              onClick={() => runAction(action)}
-            >
-              {ACTION_LABELS[action]}
-            </Button>
-          ))}
+      <SelectionBar
+        count={selected.size}
+        hidden={selected.size - selectedHere}
+        onClear={() => setSelected(new Set())}
+      >
+        {(["pause", "resume", "restart"] as const).map((action) => (
           <Button
+            key={action}
             size="sm"
-            variant="destructive"
+            variant="outline"
             disabled={isPending}
-            onClick={() => setConfirmRemove(true)}
+            onClick={() => runAction(action)}
           >
-            {ACTION_LABELS.remove}
+            {ACTION_LABELS[action]}
           </Button>
-        </div>
-      )}
+        ))}
+        <Button
+          size="sm"
+          variant="destructive"
+          disabled={isPending}
+          onClick={() => setConfirmRemove(true)}
+        >
+          {ACTION_LABELS.remove}
+        </Button>
+      </SelectionBar>
 
       {leads.length === 0 ? (
         <div className="rounded-md border p-8 text-center text-sm text-muted-foreground">
@@ -305,23 +317,11 @@ export function LeadsSection({
         </div>
       ) : (
         <>
-          <div className="hidden overflow-x-auto rounded-md border md:block">
+          <div className="hidden overflow-hidden rounded-md border lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10">
-                    <Checkbox
-                      aria-label="Izaberi sve na stranici"
-                      checked={allSelected}
-                      onCheckedChange={(v) =>
-                        setSelected(
-                          v === true
-                            ? new Set(leads.map((l) => l.id))
-                            : new Set(),
-                        )
-                      }
-                    />
-                  </TableHead>
+                  <TableHead className="w-10">{selectAll}</TableHead>
                   <TableHead>Lead</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Oslovljavanje</TableHead>
@@ -379,7 +379,7 @@ export function LeadsSection({
                       {stepLabel(lead)}
                       {lead.lastSentAt && (
                         <span className="block text-xs text-muted-foreground">
-                          {format(new Date(lead.lastSentAt), "dd.MM. HH:mm")}
+                          {formatDateTime(lead.lastSentAt)}
                         </span>
                       )}
                     </TableCell>
@@ -395,7 +395,11 @@ export function LeadsSection({
             </Table>
           </div>
 
-          <div className="space-y-2 md:hidden">
+          <div className="space-y-2 lg:hidden">
+            <label className="flex min-h-9 cursor-pointer items-center gap-3 px-3 text-sm text-muted-foreground">
+              {selectAll}
+              Izaberi sve na strani ({leads.length})
+            </label>
             {leads.map((lead) => (
               <MobileCard key={lead.id}>
                 <div className="mb-1 flex items-start gap-3">
@@ -483,7 +487,8 @@ export function LeadsSection({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Ukloniti {selected.size} leadova?
+              Ukloniti {selected.size}{" "}
+              {plural(selected.size, "lead", "leada", "leadova")}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               Leadovi se uklanjaju iz kampanje i više im se ništa ne šalje.
@@ -543,7 +548,7 @@ function FilterChip({
       href={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "rounded-full border px-3 py-1 text-sm transition-colors",
+        "rounded-full border px-3 py-1 text-sm transition-colors pointer-coarse:py-2",
         active
           ? "border-primary bg-primary text-primary-foreground"
           : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -774,7 +779,7 @@ function ImportCsvDialog({
       toast.error("Fajl je veći od 10 MB.");
       return;
     }
-    const parsed = parseCsv(await file.text());
+    const parsed = parseCsv(await readCsvFile(file));
     if (parsed.length === 0) {
       toast.error("Fajl je prazan.");
       return;
@@ -868,7 +873,7 @@ function ImportCsvDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !progress && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Uvoz leadova iz CSV-a</DialogTitle>
           <DialogDescription>

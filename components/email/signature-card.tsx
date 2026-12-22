@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { updateEmailSignature } from "@/lib/actions/emails";
 import { SENDER_PLACEHOLDERS } from "@/lib/email/placeholders";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -13,14 +14,21 @@ const PLACEHOLDER_HINT = SENDER_PLACEHOLDERS.map((t) => `{{${t}}}`).join(", ");
 // u Gmailu — vidi se pre slanja i može da se izmeni za pojedinačni mejl
 export function SignatureCard({ signature }: { signature: string | null }) {
   const [value, setValue] = useState(signature ?? "");
+  const [saved, setSaved] = useState(signature ?? "");
   const [isPending, startTransition] = useTransition();
+  const dirty = value !== saved;
+  useUnsavedChanges(dirty);
 
   const handleSave = () => {
     startTransition(async () => {
       const result = await updateEmailSignature(value);
 
-      if (result.ok) toast.success(result.message);
-      else toast.error(result.error);
+      if (result.ok) {
+        toast.success(result.message);
+        setSaved(value);
+      } else {
+        toast.error(result.error);
+      }
     });
   };
 
@@ -51,7 +59,7 @@ export function SignatureCard({ signature }: { signature: string | null }) {
           <Button size="sm" onClick={handleSave} disabled={isPending}>
             {isPending ? "Čuvanje…" : "Sačuvaj potpis"}
           </Button>
-          {value !== (signature ?? "") && (
+          {dirty && (
             <span className="text-xs text-muted-foreground">
               Ima nesačuvanih izmena.
             </span>

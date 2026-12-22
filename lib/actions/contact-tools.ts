@@ -8,10 +8,10 @@ import {
   isDomain,
 } from "@/lib/contacts/email-tools";
 import { checkProjectRole, checkRole } from "@/lib/dal";
+import { isoDay } from "@/lib/dates";
 import { checkMailDomains, type MailDomainStatus } from "@/lib/email/mx";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
-import { format } from "date-fns";
 
 const NO_PERMISSION = "Nemaš dozvolu za ovu akciju.";
 
@@ -84,6 +84,7 @@ export async function exportContactsCsv(): Promise<
           )
           .eq("contact_status.project_id", project.id)
           .eq("assignments.project_id", project.id)
+          .is("deleted_at", null)
           .order("id")
           .range(from, to) as unknown as PromiseLike<{
           data: ExportRow[] | null;
@@ -128,7 +129,7 @@ export async function exportContactsCsv(): Promise<
       row.vocative,
       status?.communication_status ?? "Nije kontaktiran",
       assignees,
-      row.created_at ? format(new Date(row.created_at), "yyyy-MM-dd") : "",
+      row.created_at ? isoDay(row.created_at) : "",
     ]
       .map(csvCell)
       .join(",");
@@ -141,7 +142,7 @@ export async function exportContactsCsv(): Promise<
     ok: true,
     csv,
     count: rows.length,
-    fileName: `kontakti-${format(new Date(), "yyyy-MM-dd")}.csv`,
+    fileName: `kontakti-${isoDay()}.csv`,
   };
 }
 
@@ -170,6 +171,7 @@ async function loadContactEmails(): Promise<ContactEmailEntry[]> {
       .select("id, email, first_name, last_name, company")
       .not("email", "is", null)
       .neq("email", "")
+      .is("deleted_at", null)
       .order("id")
       .range(from, to),
   );

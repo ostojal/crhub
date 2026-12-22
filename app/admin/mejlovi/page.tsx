@@ -39,7 +39,7 @@ export default async function AdminEmailsPage() {
 
   if (error) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
           Greška pri učitavanju podataka: {error.message}
         </p>
@@ -48,7 +48,7 @@ export default async function AdminEmailsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-8">
+    <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">
         Mejl šabloni
       </h1>

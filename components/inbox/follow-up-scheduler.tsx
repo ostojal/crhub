@@ -5,16 +5,16 @@ import { Input } from "@/components/ui/input";
 import { scheduleInboxFollowUp } from "@/lib/actions/inbox";
 import type { LeadFollowUp } from "@/lib/campaigns/lead-schedule";
 import { cn } from "@/lib/utils";
-import { addDays, addMonths, format, parseISO } from "date-fns";
+import { addDaysToIso } from "@/lib/dates";
 import { CalendarClockIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 const QUICK = [
-  { label: "+1 nedelja", next: (d: Date) => addDays(d, 7) },
-  { label: "+2 nedelje", next: (d: Date) => addDays(d, 14) },
-  { label: "+1 mesec", next: (d: Date) => addMonths(d, 1) },
+  { label: "+1 nedelja", next: (day: string) => addDaysToIso(day, 7) },
+  { label: "+2 nedelje", next: (day: string) => addDaysToIso(day, 14) },
+  { label: "+1 mesec", next: (day: string) => addDaysToIso(day, 30) },
 ];
 
 // Ručno zakazivanje sledećeg follow up-a iz poruke: posle „van kancelarije”
@@ -98,11 +98,7 @@ export function FollowUpScheduler({
                 size="sm"
                 variant="outline"
                 disabled={isPending}
-                onClick={() =>
-                  setDate(
-                    format(q.next(parseISO(followUp.minDate)), "yyyy-MM-dd"),
-                  )
-                }
+                onClick={() => setDate(q.next(followUp.minDate))}
               >
                 {q.label}
               </Button>

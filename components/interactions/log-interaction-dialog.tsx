@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactNames } from "@/components/contact-names";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,11 +41,14 @@ export function LogInteractionDialog({
   contacts,
   defaultType,
   onClose,
+  onSaved,
 }: {
   contacts: LogContact[];
   // Podsetnik za poziv otvara dijalog sa već izabranim tipom
   defaultType?: string;
   onClose: () => void;
+  // Samo kad je upis uspeo (izbor u tabeli se tada poništava)
+  onSaved?: () => void;
 }) {
   const [type, setType] = useState<string>(defaultType ?? INTERACTION_TYPES[0]);
   const [status, setStatus] = useState<string | null>(null);
@@ -71,6 +75,7 @@ export function LogInteractionDialog({
 
       if (result.ok) {
         toast.success(result.message);
+        onSaved?.();
         onClose();
       } else {
         toast.error(result.error);
@@ -80,7 +85,7 @@ export function LogInteractionDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>
             {isNote
@@ -92,14 +97,7 @@ export function LogInteractionDialog({
                 : "Evidentiraj kontaktiranje"}
           </DialogTitle>
           <DialogDescription>
-            {isBulk ? (
-              <>Kontakti: {contacts.map((c) => c.name).join(", ")}</>
-            ) : (
-              <>
-                Kontakt:{" "}
-                <span className="font-medium">{contacts[0]?.name}</span>
-              </>
-            )}
+            <ContactNames contacts={contacts} />
           </DialogDescription>
         </DialogHeader>
 
@@ -126,23 +124,28 @@ export function LogInteractionDialog({
               kontaktiranje i ne menja status.
             </p>
           ) : (
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium">
                 Novi status kontakta
               </legend>
-              {COMMUNICATION_STATUSES.map((s) => (
-                <label key={s} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="interaction-status"
-                    value={s}
-                    checked={status === s}
-                    onChange={() => setStatus(s)}
-                    className="accent-primary"
-                  />
-                  {s}
-                </label>
-              ))}
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2">
+                {COMMUNICATION_STATUSES.map((s) => (
+                  <label
+                    key={s}
+                    className="flex cursor-pointer items-center gap-2 py-1 text-sm pointer-coarse:min-h-10"
+                  >
+                    <input
+                      type="radio"
+                      name="interaction-status"
+                      value={s}
+                      checked={status === s}
+                      onChange={() => setStatus(s)}
+                      className="size-4 accent-primary"
+                    />
+                    {s}
+                  </label>
+                ))}
+              </div>
             </fieldset>
           )}
 
@@ -167,7 +170,7 @@ export function LogInteractionDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_CHANGE}>{""}</SelectItem>
+                  <SelectItem value={NO_CHANGE}>Ne menjaj</SelectItem>
                   {INTEREST_TAGS.map((t) => (
                     <SelectItem key={t} value={t}>
                       {t}

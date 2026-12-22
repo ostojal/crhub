@@ -35,7 +35,7 @@ export function InboxFilters({
   };
 
   return (
-    <div className="flex flex-wrap gap-2 sm:ms-auto">
+    <div className="grid w-full grid-cols-2 gap-2 sm:ms-auto sm:flex sm:w-auto">
       <Select
         value={label ?? ALL}
         onValueChange={(v) =>
@@ -45,7 +45,7 @@ export function InboxFilters({
           })
         }
       >
-        <SelectTrigger className="w-44" aria-label="Oznaka">
+        <SelectTrigger className="w-full sm:w-44" aria-label="Oznaka">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -63,7 +63,7 @@ export function InboxFilters({
           value={campaignId ? String(campaignId) : ALL}
           onValueChange={(v) => go({ label, c: v === ALL ? null : v })}
         >
-          <SelectTrigger className="w-52" aria-label="Kampanja">
+          <SelectTrigger className="w-full sm:w-52" aria-label="Kampanja">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

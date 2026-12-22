@@ -40,8 +40,10 @@ import {
   renderCampaignText,
   spintaxSeed,
 } from "@/lib/campaigns/render";
-import { isEmptyHtml, sanitizeEmailHtml } from "@/lib/email/html";
+import { isEmptyHtml } from "@/lib/email/html";
+import { sanitizeInBrowser } from "@/lib/email/sanitize-client";
 import type { PlaceholderContact } from "@/lib/email/placeholders";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { replySubject } from "@/lib/email/reply";
 import {
   ClockIcon,
@@ -51,7 +53,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 type VariantState = { uid: number; subject: string; body: string };
@@ -111,14 +113,6 @@ export function SequenceEditor({
   }[];
 }) {
   const router = useRouter();
-  const [steps, setSteps] = useState<StepState[]>(() =>
-    initialSteps.map((step) => ({
-      uid: nextUid(),
-      delayDays: step.delayDays,
-      sameThread: step.sameThread,
-      variants: step.variants.map((v) => ({ uid: nextUid(), ...v })),
-    })),
-  );
   const [activeVariant, setActiveVariant] = useState<Record<number, number>>(
     {},
   );
@@ -131,6 +125,25 @@ export function SequenceEditor({
     variant: number;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+  // Redni broj izmene: ako se kuca i dok čuvanje traje, izmene posle klika
+  // na "Sačuvaj" ostaju nesačuvane
+  const revision = useRef(0);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
+
+  const [steps, setStepsState] = useState<StepState[]>(() =>
+    initialSteps.map((step) => ({
+      uid: nextUid(),
+      delayDays: step.delayDays,
+      sameThread: step.sameThread,
+      variants: step.variants.map((v) => ({ uid: nextUid(), ...v })),
+    })),
+  );
+  const setSteps = (change: (current: StepState[]) => StepState[]) => {
+    revision.current += 1;
+    setDirty(true);
+    setStepsState(change);
+  };
 
   const update = (stepUid: number, patch: Partial<StepState>) =>
     setSteps((current) =>
@@ -192,6 +205,7 @@ export function SequenceEditor({
   };
 
   const handleSave = () => {
+    const saving = revision.current;
     startTransition(async () => {
       const result = await saveCampaignSequence(
         campaignId,
@@ -206,6 +220,7 @@ export function SequenceEditor({
       );
       if (result.ok) {
         toast.success(result.message);
+        if (revision.current === saving) setDirty(false);
         router.refresh();
       } else {
         toast.error(result.error);
@@ -391,9 +406,10 @@ export function SequenceEditor({
                   <RichTextEditor
                     key={variant.uid}
                     defaultValue={variant.body}
-                    onChange={(html) =>
-                      updateVariant(step.uid, variant.uid, { body: html })
-                    }
+                    onChange={(html) => {
+                      if (html === variant.body) return;
+                      updateVariant(step.uid, variant.uid, { body: html });
+                    }}
                     ariaLabel={`Tekst koraka ${index + 1}`}
                     placeholders={fieldOptions}
                     placeholder={
@@ -425,10 +441,15 @@ export function SequenceEditor({
         </p>
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/90 px-4 py-3 backdrop-blur">
+      <div className="sticky bottom-(--bottom-nav) z-10 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur">
         <Button onClick={handleSave} disabled={isPending}>
           {isPending ? "Čuvanje…" : "Sačuvaj niz"}
         </Button>
+        {dirty && (
+          <span className="text-sm text-muted-foreground">
+            Ima nesačuvanih izmena.
+          </span>
+        )}
       </div>
 
       {preview && steps[preview.step] && (
@@ -504,7 +525,7 @@ function PreviewDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Pregled — korak {stepIndex + 1}</DialogTitle>
           <DialogDescription>
@@ -521,7 +542,7 @@ function PreviewDialog({
           </p>
           <div
             className="text-sm [&_a]:text-primary [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
-            dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(body) }}
+            dangerouslySetInnerHTML={{ __html: sanitizeInBrowser(body) }}
           />
         </div>
       </DialogContent>

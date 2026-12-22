@@ -36,6 +36,14 @@ const FEATURES = [
   },
 ];
 
+function Scope({ children }: { children: string }) {
+  return (
+    <code className="rounded bg-foreground/5 px-1 py-0.5 text-xs">
+      {children}
+    </code>
+  );
+}
+
 export function Landing() {
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-12 sm:py-16">
@@ -104,18 +112,18 @@ export function Landing() {
         </h2>
         <p className="mt-2 text-sm text-foreground/70">
           Da bi mejl koji član tima sastavi u aplikaciji stigao sa njegove
-          adrese, aplikacija traži dozvolu{" "}
-          <code className="rounded bg-foreground/5 px-1 py-0.5 text-xs">
-            gmail.send
-          </code>
-          . Ta dozvola služi isključivo za slanje mejlova koje korisnik sam
-          sastavi i pošalje ili zakaže u aplikaciji.
+          adrese, aplikacija traži dozvolu <Scope>gmail.send</Scope>. Dozvolom{" "}
+          <Scope>gmail.metadata</Scope> čita zaglavlja u nitima tih mejlova, da
+          bi videla da je stigao odgovor. Nalozi koji se posebno povežu za
+          kampanje traže i <Scope>gmail.readonly</Scope>, da bi se odgovori na
+          kampanju prikazali u Inbox-u aplikacije.
         </p>
 
         <ul className="mt-3 space-y-1.5 text-sm text-foreground/70">
           <li>
-            CR HUB ne čita, ne pretražuje, ne menja i ne briše poruke iz Gmail
-            sandučeta.
+            CR HUB ne menja i ne briše poruke iz Gmail sandučeta. Čuva samo
+            odgovore na mejlove poslate iz aplikacije i obaveštenja o
+            neisporučenim mejlovima.
           </li>
           <li>
             Povezivanje je dobrovoljno; bez njega aplikacija radi, samo se
@@ -161,14 +169,16 @@ export function Landing() {
           account before it can see any data, and there is no public sign-up.
         </p>
         <p className="mt-3 text-sm text-foreground/70">
-          The app requests the{" "}
-          <code className="rounded bg-foreground/5 px-1 py-0.5 text-xs">
-            gmail.send
-          </code>{" "}
-          scope for one purpose only: to send the email a signed-in user has
-          composed in the app, from that user&apos;s own Gmail account, either
-          immediately or at a scheduled time. CR HUB never reads, searches,
-          modifies or deletes messages in the user&apos;s mailbox. Connecting a
+          For a team member&apos;s own Gmail account the app requests{" "}
+          <Scope>gmail.send</Scope>, to send the emails that user composes in
+          the app (and an optional daily summary to the user), and{" "}
+          <Scope>gmail.metadata</Scope>, to read message headers in the threads
+          of those emails so it can tell that a reply has arrived. Accounts
+          connected separately for campaigns also request{" "}
+          <Scope>gmail.readonly</Scope>: the app looks for replies to campaign
+          emails, auto-replies and bounce notices in that mailbox and stores
+          those messages so the team can answer them in the app&apos;s inbox. CR
+          HUB never modifies or deletes messages in the mailbox. Connecting a
           Gmail account is optional and can be revoked at any time from within
           the app or from the Google account permissions page.
         </p>

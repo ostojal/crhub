@@ -15,7 +15,7 @@ import {
 } from "@/lib/campaigns/constants";
 import type { CampaignForecast } from "@/lib/campaigns/forecast";
 import type { InboxKind, LeadStatus } from "@/lib/database.types";
-import { formatDistanceToNow } from "date-fns";
+import { formatRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 
@@ -67,7 +67,7 @@ function describeSendTime(iso: string, timeZone: string): string {
   if (minutes < 60) return `za ${minutes} min`;
 
   const dayOf = (date: Date) => date.toLocaleDateString("en-CA", { timeZone });
-  const time = at.toLocaleTimeString("sr-RS", {
+  const time = at.toLocaleTimeString("sr-Latn-RS", {
     timeZone,
     hour: "2-digit",
     minute: "2-digit",
@@ -76,13 +76,17 @@ function describeSendTime(iso: string, timeZone: string): string {
   if (dayOf(at) === dayOf(new Date(Date.now() + 86_400_000))) {
     return `sutra u ${time}`;
   }
-  const date = at.toLocaleDateString("sr-RS", {
+  const date = at.toLocaleDateString("sr-Latn-RS", {
     timeZone,
     weekday: "short",
     day: "numeric",
     month: "numeric",
   });
   return `${date} u ${time}`;
+}
+
+function stepName(step: number): string {
+  return step === 1 ? "Prvi mejl" : `Follow up ${step - 1}`;
 }
 
 function NextEmailsCard({
@@ -97,9 +101,26 @@ function NextEmailsCard({
       <CardHeader>
         <CardTitle>Sledeći mejlovi</CardTitle>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent>
         {forecast.items.length > 0 && (
-          <Table>
+          <ul className="divide-y text-sm md:hidden">
+            {forecast.items.map((item, index) => (
+              <li key={item.leadId} className="py-2 first:pt-0">
+                <p className={cn(index === 0 && "font-medium")}>
+                  {describeSendTime(item.at, timeZone)} · {stepName(item.step)}
+                </p>
+                <p className="break-words">
+                  {item.name ? `${item.name}, ${item.email}` : item.email}
+                </p>
+                <p className="text-xs break-all text-muted-foreground">
+                  sa {item.accountEmail}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {forecast.items.length > 0 && (
+          <Table className="max-md:hidden">
             <TableHeader>
               <TableRow>
                 <TableHead>Kada</TableHead>
@@ -133,9 +154,7 @@ function NextEmailsCard({
                     </span>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
-                    {item.step === 1
-                      ? "Prvi mejl"
-                      : `Follow up ${item.step - 1}`}
+                    {stepName(item.step)}
                   </TableCell>
                   <TableCell className="max-w-64 truncate">
                     {item.accountEmail}
@@ -430,9 +449,7 @@ export function CampaignOverview({
                         </Badge>
                       )}
                       <span className="ms-auto text-xs text-muted-foreground">
-                        {formatDistanceToNow(new Date(reply.received_at), {
-                          addSuffix: true,
-                        })}
+                        {formatRelative(reply.received_at)}
                       </span>
                     </div>
                     <p className="truncate text-sm text-muted-foreground">

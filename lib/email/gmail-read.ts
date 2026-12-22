@@ -1,5 +1,10 @@
 import "server-only";
 
+import {
+  gmailFailureKind,
+  type GmailErrorBody,
+  type GmailFailureKind,
+} from "./google";
 import { parseRawMessage, type InboundMessage } from "./inbound";
 
 // Čitanje sandučeta preko Gmail API-ja. Nalozi za kampanje imaju
@@ -12,6 +17,7 @@ export class GmailApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly kind: GmailFailureKind,
   ) {
     super(message);
     this.name = "GmailApiError";
@@ -25,12 +31,13 @@ async function gmailGet<T>(accessToken: string, path: string): Promise<T> {
   });
 
   const data = (await response.json().catch(() => null)) as
-    (T & { error?: { message?: string } }) | null;
+    (T & { error?: GmailErrorBody }) | null;
 
   if (!response.ok || !data) {
     throw new GmailApiError(
       response.status,
       data?.error?.message ?? `Gmail API greška (HTTP ${response.status}).`,
+      gmailFailureKind(response.status, data?.error),
     );
   }
 
@@ -39,25 +46,38 @@ async function gmailGet<T>(accessToken: string, path: string): Promise<T> {
 
 export type GmailListedMessage = { id: string; threadId: string };
 
-// Poruke primljene posle datog trenutka, bez onih koje je nalog sam poslao
+const LIST_PAGE = 500;
+
+// Sve poruke primljene posle datog trenutka, bez onih koje je nalog sam
+// poslao, OD NAJSTARIJE ka najnovijoj. Čita se strana po strana: posle dužeg
+// prekida ih ume da bude mnogo, a Gmail ih vraća od najnovije.
 export async function listRecentMessages(
   accessToken: string,
   since: Date,
-  maxResults = 100,
+  max = 5000,
 ): Promise<GmailListedMessage[]> {
   const after = Math.floor(since.getTime() / 1000);
-  const params = new URLSearchParams({
-    q: `after:${after} -from:me -in:chats -in:drafts`,
-    maxResults: String(maxResults),
-    includeSpamTrash: "false",
-  });
+  const messages: GmailListedMessage[] = [];
+  let pageToken: string | undefined;
 
-  const data = await gmailGet<{ messages?: GmailListedMessage[] }>(
-    accessToken,
-    `/messages?${params.toString()}`,
-  );
+  do {
+    const params = new URLSearchParams({
+      q: `after:${after} -from:me -in:chats -in:drafts`,
+      maxResults: String(LIST_PAGE),
+      includeSpamTrash: "false",
+    });
+    if (pageToken) params.set("pageToken", pageToken);
 
-  return data.messages ?? [];
+    const data = await gmailGet<{
+      messages?: GmailListedMessage[];
+      nextPageToken?: string;
+    }>(accessToken, `/messages?${params.toString()}`);
+
+    messages.push(...(data.messages ?? []));
+    pageToken = data.nextPageToken;
+  } while (pageToken && messages.length < max);
+
+  return messages.reverse();
 }
 
 type GmailHeader = { name: string; value: string };
@@ -143,7 +163,7 @@ export async function getFullMessage(
     Buffer.from(data.raw, "base64url"),
     data.id,
     data.threadId,
-  );
+  ).catch(() => null);
 }
 
 // Sve poruke jedne niti, samo zaglavlja (radi i sa gmail.metadata)

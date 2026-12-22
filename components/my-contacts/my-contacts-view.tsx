@@ -1,38 +1,88 @@
 "use client";
 
+import { BlockedBadge } from "@/components/contacts/blocked-badge";
+import { ContactCard } from "@/components/contacts/contact-card";
 import { CopyButton } from "@/components/copy-button";
-import { DataTable } from "@/components/data-table";
+import { dashValue } from "@/components/data-table";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import {
   type LogContact,
   LogInteractionDialog,
 } from "@/components/interactions/log-interaction-dialog";
+import { SelectionBar } from "@/components/selection-bar";
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MobileCard, MobileField } from "@/components/ui/mobile-list";
 import { SearchInput } from "@/components/ui/search-input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { MAX_BULK, TOO_MANY } from "@/lib/contacts/bulk";
+import type { BlocklistRow } from "@/lib/database.types";
+import { formatDate } from "@/lib/dates";
 import { formatPhoneNumber } from "@/lib/format";
 import { matchesSearch } from "@/lib/search-text";
-import type { Row } from "@tanstack/react-table";
-import { format } from "date-fns";
-import { ChevronDownIcon, MailIcon, PhoneOutgoingIcon } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronDownIcon,
+  ChevronsUpDown,
+  ChevronUp,
+  MailIcon,
+  PhoneOutgoingIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useMemo, useState } from "react";
-import {
-  buildMyContactColumns,
-  contactDisplayName,
-  type MyContact,
-} from "./columns";
 
-const MAX_BULK = 25;
+export type MyContact = {
+  id: number;
+  assigned_at: string;
+  first_name: string | null;
+  last_name: string | null;
+  company: string | null;
+  job_title: string | null;
+  email: string | null;
+  phone: string | null;
+  mobile_phone: string | null;
+  city: string | null;
+  notes: string | null;
+  status: string | null;
+  interest_tag: string | null;
+  // Mejl čeka slanje — status se prikazuje kao "Zakazano"
+  email_pending: boolean;
+  // Zašto na adresu ne treba slati (blok lista); null = sve je u redu
+  email_blocked: BlocklistRow["reason"] | null;
+};
 
-// "Već kontaktiran" = status je pomeren sa početnog. Podatak već stiže uz
-// kontakt, pa nema dodatnih upita.
-function isContacted(contact: MyContact): boolean {
-  const status = contact.contact_status?.[0]?.communication_status;
-  return !!status && status !== "Nije kontaktiran";
+// Redova odjednom na ekranu; ostali se otvaraju dugmetom
+const PORTION = 50;
+
+function displayName(contact: MyContact): string {
+  return (
+    [contact.first_name, contact.last_name].filter(Boolean).join(" ") || "—"
+  );
 }
+
+// "Već kontaktiran" = status je pomeren sa početnog. "Neuspelo" ostaje gore:
+// mejl nije stigao, pa kontakt treba kontaktirati na drugi način.
+function isContacted({ status }: MyContact): boolean {
+  return !!status && status !== "Nije kontaktiran" && status !== "Neuspelo";
+}
+
+const COLLATOR = new Intl.Collator("sr-Latn");
+
+const SORTS = {
+  name: displayName,
+  company: (c: MyContact) => c.company ?? "",
+  status: (c: MyContact) => c.status ?? "",
+  assigned_at: (c: MyContact) => c.assigned_at,
+};
+type Sort = { key: keyof typeof SORTS; desc: boolean };
 
 export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
   const [logTargets, setLogTargets] = useState<LogContact[] | null>(null);
@@ -41,31 +91,22 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
   const [search, setSearch] = useState("");
   // Lista se filtrira u pozadini — kucanje ostaje glatko i sa puno kontakata
   const deferredSearch = useDeferredValue(search);
-  // Promena vrednosti remountuje tabele i time briše izbor redova nakon
-  // završenog bulk evidentiranja
-  const [selectionToken, setSelectionToken] = useState(0);
-
-  const columns = useMemo(
-    () =>
-      buildMyContactColumns({
-        onCompose: (contact) =>
-          setComposeTarget({
-            id: contact.id,
-            name: contactDisplayName(contact),
-          }),
-        onLog: (contact) =>
-          setLogTargets([
-            { id: contact.id, name: contactDisplayName(contact) },
-          ]),
-      }),
-    [],
-  );
+  const [sort, setSort] = useState<Sort>({ key: "assigned_at", desc: true });
+  // Izbor je po ID-u kontakta, pa pretraga i sortiranje ne menjaju ko je
+  // izabran
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
 
   const [pending, contacted] = useMemo(() => {
     const done: MyContact[] = [];
     const todo: MyContact[] = [];
+    const value = SORTS[sort.key];
+    const sorted = [...contacts].sort(
+      (a, b) =>
+        COLLATOR.compare(value(a), value(b)) * (sort.desc ? -1 : 1) ||
+        a.id - b.id,
+    );
 
-    for (const contact of contacts) {
+    for (const contact of sorted) {
       const matches = matchesSearch(
         [
           contact.first_name,
@@ -83,165 +124,76 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
     }
 
     return [todo, done];
-  }, [contacts, deferredSearch]);
+  }, [contacts, deferredSearch, sort]);
 
   const searching = deferredSearch.trim() !== "";
+  const contactedOpen = showContacted || searching;
 
-  const closeDialogs = () => {
-    setLogTargets(null);
-    setSelectionToken((token) => token + 1);
-  };
-
-  const renderMobileCard = (row: Row<MyContact>) => {
-    const contact = row.original;
-    const rawPhone = contact.phone ?? contact.mobile_phone;
-    const status = contact.contact_status?.[0]?.communication_status;
-
-    return (
-      <MobileCard className="space-y-2">
-        <div className="flex items-start gap-2">
-          <Checkbox
-            checked={row.getIsSelected()}
-            onCheckedChange={(value) => row.toggleSelected(!!value)}
-            aria-label="Izaberi kontakt"
-            className="mt-1"
-          />
-          <Link
-            href={`/contacts/${contact.id}`}
-            className="font-medium underline-offset-4 hover:underline"
-          >
-            {contactDisplayName(contact)}
-          </Link>
-        </div>
-
-        <div className="border-t pt-2">
-          {contact.company && (
-            <MobileField label="Firma">{contact.company}</MobileField>
-          )}
-          {contact.job_title && (
-            <MobileField label="Pozicija">{contact.job_title}</MobileField>
-          )}
-          {rawPhone && (
-            <MobileField label="Telefon">
-              <span className="inline-flex items-center gap-1">
-                {formatPhoneNumber(rawPhone)}
-                <CopyButton value={rawPhone} label="Telefon" />
-              </span>
-            </MobileField>
-          )}
-          {contact.email && (
-            <MobileField label="Email">
-              <span className="inline-flex items-center gap-1 lowercase">
-                {contact.email}
-                <CopyButton value={contact.email} label="Email" />
-              </span>
-            </MobileField>
-          )}
-          <MobileField label="Status">
-            <StatusBadge status={status} pending={contact.email_pending} />
-          </MobileField>
-          <MobileField label="Dodeljeno">
-            {format(contact.assigned_at, "dd.MM.yyyy.")}
-          </MobileField>
-          {contact.notes && (
-            <MobileField label="Beleška">
-              <span className="whitespace-pre-wrap">{contact.notes}</span>
-            </MobileField>
-          )}
-        </div>
-
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            className="flex-1"
-            disabled={!contact.email}
-            title={contact.email ? undefined : "Kontakt nema email adresu"}
-            onClick={() =>
-              setComposeTarget({
-                id: contact.id,
-                name: contactDisplayName(contact),
-              })
-            }
-          >
-            <MailIcon data-icon="inline-start" />
-            Kontaktiraj
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="flex-1"
-            onClick={() =>
-              setLogTargets([
-                { id: contact.id, name: contactDisplayName(contact) },
-              ])
-            }
-          >
-            <PhoneOutgoingIcon data-icon="inline-start" />
-            Evidentiraj
-          </Button>
-        </div>
-      </MobileCard>
-    );
-  };
-
-  const renderTable = (data: MyContact[], section: string) => (
-    <DataTable
-      key={`${section}-${selectionToken}`}
-      columns={columns}
-      data={data}
-      pagesCount={1}
-      hidePagination
-      defaultSort={{ id: "assigned_at", desc: true }}
-      getRowId={(row) => String(row.id)}
-      enableRowSelection
-      renderMobileCard={renderMobileCard}
-      toolbar={(table) => {
-        const selected = table.getSelectedRowModel().rows;
-
-        if (selected.length === 0) return null;
-
-        return (
-          <div className="mb-4 flex items-center justify-between gap-4">
-            <p className="text-sm text-muted-foreground">
-              Izabrano kontakata: {selected.length}
-              {selected.length > MAX_BULK && ` (najviše ${MAX_BULK} odjednom)`}
-            </p>
-            <Button
-              size="sm"
-              disabled={selected.length > MAX_BULK}
-              onClick={() =>
-                setLogTargets(
-                  selected.map((row) => ({
-                    id: row.original.id,
-                    name: contactDisplayName(row.original),
-                  })),
-                )
-              }
-            >
-              <PhoneOutgoingIcon data-icon="inline-start" />
-              Evidentiraj izabrane ({selected.length})
-            </Button>
-          </div>
-        );
-      }}
-    />
+  const chosen = contacts.filter((contact) => selected.has(contact.id));
+  const shown = new Set(
+    [...pending, ...(contactedOpen ? contacted : [])].map((c) => c.id),
   );
 
+  const toggle = (ids: number[], on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
+  const target = (contact: MyContact): LogContact => ({
+    id: contact.id,
+    name: displayName(contact),
+  });
+
+  const list = {
+    selected,
+    sort,
+    onSort: (key: Sort["key"]) =>
+      setSort((current) => ({
+        key,
+        desc: current.key === key ? !current.desc : key === "assigned_at",
+      })),
+    onToggle: toggle,
+    onCompose: (contact: MyContact) => setComposeTarget(target(contact)),
+    onLog: (contact: MyContact) => setLogTargets([target(contact)]),
+  };
+
   return (
-    <>
+    // Prostor da traka sa akcijama na telefonu ne prekrije poslednju karticu
+    <div className={chosen.length > 0 ? "max-md:pb-28" : undefined}>
       {contacts.length > 0 && (
         <SearchInput
           value={search}
           onChange={setSearch}
           label="Pretraga mojih kontakata"
-          placeholder="Ime i prezime, firma, mejl, telefon…"
+          placeholder="Ime, firma, mejl, telefon…"
           pending={search !== deferredSearch}
-          className="mb-4 max-w-sm"
+          className="mb-4 sm:max-w-sm"
         />
       )}
 
+      <SelectionBar
+        count={chosen.length}
+        hidden={chosen.filter((c) => !shown.has(c.id)).length}
+        onClear={() => setSelected(new Set())}
+      >
+        <Button
+          size="sm"
+          disabled={chosen.length > MAX_BULK}
+          title={chosen.length > MAX_BULK ? TOO_MANY : undefined}
+          onClick={() => setLogTargets(chosen.map(target))}
+        >
+          <PhoneOutgoingIcon data-icon="inline-start" />
+          Evidentiraj izabrane
+        </Button>
+      </SelectionBar>
+
       {pending.length > 0 ? (
-        renderTable(pending, "pending")
+        <ContactList key={`p-${deferredSearch}`} contacts={pending} {...list} />
       ) : (
         <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
           {contacts.length === 0
@@ -258,16 +210,22 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
             variant="outline"
             className="w-full justify-between"
             onClick={() => setShowContacted((open) => !open)}
-            aria-expanded={showContacted || searching}
+            aria-expanded={contactedOpen}
           >
             <span>Već kontaktirani ({contacted.length})</span>
             <ChevronDownIcon
-              className={`size-4 transition-transform ${showContacted ? "rotate-180" : ""}`}
+              className={`size-4 transition-transform ${contactedOpen ? "rotate-180" : ""}`}
             />
           </Button>
 
-          {(showContacted || searching) && (
-            <div className="mt-3">{renderTable(contacted, "contacted")}</div>
+          {contactedOpen && (
+            <div className="mt-3">
+              <ContactList
+                key={`c-${deferredSearch}`}
+                contacts={contacted}
+                {...list}
+              />
+            </div>
           )}
         </section>
       )}
@@ -276,7 +234,10 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
         <LogInteractionDialog
           key={logTargets.map((c) => c.id).join(",")}
           contacts={logTargets}
-          onClose={closeDialogs}
+          onClose={() => setLogTargets(null)}
+          onSaved={() => {
+            if (logTargets.length > 1) setSelected(new Set());
+          }}
         />
       )}
 
@@ -287,6 +248,225 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
           contactName={composeTarget.name}
           onClose={() => setComposeTarget(null)}
         />
+      )}
+    </div>
+  );
+}
+
+function ContactList({
+  contacts,
+  selected,
+  sort,
+  onSort,
+  onToggle,
+  onCompose,
+  onLog,
+}: {
+  contacts: MyContact[];
+  selected: ReadonlySet<number>;
+  sort: Sort;
+  onSort: (key: Sort["key"]) => void;
+  onToggle: (ids: number[], on: boolean) => void;
+  onCompose: (contact: MyContact) => void;
+  onLog: (contact: MyContact) => void;
+}) {
+  const [limit, setLimit] = useState(PORTION);
+  const visible = contacts.slice(0, limit);
+  const picked = visible.filter((c) => selected.has(c.id)).length;
+  const allPicked = picked === visible.length;
+
+  const selectAll = (
+    <Checkbox
+      checked={allPicked || (picked > 0 && "indeterminate")}
+      onCheckedChange={(value) =>
+        onToggle(
+          visible.map((c) => c.id),
+          value === true,
+        )
+      }
+      aria-label="Izaberi sve prikazane"
+    />
+  );
+
+  const badges = (contact: MyContact) => (
+    <>
+      <StatusBadge status={contact.status} pending={contact.email_pending} />
+      {contact.interest_tag && (
+        <Badge variant="outline">{contact.interest_tag}</Badge>
+      )}
+      <BlockedBadge reason={contact.email_blocked} />
+    </>
+  );
+
+  const head = (key: Sort["key"], label: string) => {
+    const active = sort.key === key;
+    const Icon = !active ? ChevronsUpDown : sort.desc ? ChevronDown : ChevronUp;
+    return (
+      <TableHead
+        aria-sort={
+          active ? (sort.desc ? "descending" : "ascending") : undefined
+        }
+      >
+        <button
+          type="button"
+          onClick={() => onSort(key)}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          {label}
+          <Icon className="size-3.5 opacity-60" aria-hidden />
+        </button>
+      </TableHead>
+    );
+  };
+
+  return (
+    <>
+      <div className="space-y-3 lg:hidden">
+        <label className="flex min-h-9 cursor-pointer items-center gap-3 px-3 text-sm text-muted-foreground">
+          {selectAll}
+          Izaberi sve prikazane ({visible.length})
+        </label>
+        {visible.map((contact) => (
+          <ContactCard
+            key={contact.id}
+            contact={contact}
+            name={displayName(contact)}
+            selected={selected.has(contact.id)}
+            onSelect={(on) => onToggle([contact.id], on)}
+            badges={badges(contact)}
+            meta={`Dodeljen ${formatDate(contact.assigned_at)}`}
+            onCompose={() => onCompose(contact)}
+            onLog={() => onLog(contact)}
+          />
+        ))}
+      </div>
+
+      <div className="hidden overflow-hidden rounded-md border lg:block">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-10">{selectAll}</TableHead>
+              {head("name", "Ime i prezime")}
+              {head("company", "Kompanija")}
+              {head("status", "Status")}
+              <TableHead>Telefon</TableHead>
+              <TableHead>Email</TableHead>
+              {head("assigned_at", "Dodeljeno")}
+              <TableHead>
+                <span className="sr-only">Akcije</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visible.map((contact) => {
+              const phone = contact.phone || contact.mobile_phone;
+              const name = displayName(contact);
+              return (
+                <TableRow
+                  key={contact.id}
+                  data-state={selected.has(contact.id) ? "selected" : undefined}
+                >
+                  <TableCell>
+                    <Checkbox
+                      checked={selected.has(contact.id)}
+                      onCheckedChange={(value) =>
+                        onToggle([contact.id], value === true)
+                      }
+                      aria-label={`Izaberi kontakt ${name}`}
+                    />
+                  </TableCell>
+                  <TableCell className="max-w-56 whitespace-normal">
+                    <Link
+                      href={`/contacts/${contact.id}`}
+                      className="font-medium break-words underline-offset-4 hover:underline"
+                    >
+                      {name}
+                    </Link>
+                    {contact.notes && (
+                      <p
+                        className="line-clamp-1 text-xs text-muted-foreground"
+                        title={contact.notes}
+                      >
+                        {contact.notes}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="max-w-56 whitespace-normal">
+                    <p className="break-words">{dashValue(contact.company)}</p>
+                    {contact.job_title && (
+                      <p className="text-xs break-words text-muted-foreground">
+                        {contact.job_title}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col items-start gap-1">
+                      {badges(contact)}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1">
+                      {dashValue(formatPhoneNumber(phone))}
+                      {phone && <CopyButton value={phone} label="Telefon" />}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex max-w-56 items-center gap-1">
+                      <span
+                        className="truncate"
+                        title={contact.email ?? undefined}
+                      >
+                        {dashValue(contact.email)}
+                      </span>
+                      {contact.email && (
+                        <CopyButton value={contact.email} label="Email" />
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {formatDate(contact.assigned_at)}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        size="sm"
+                        onClick={() => onCompose(contact)}
+                        disabled={!contact.email}
+                        title={
+                          contact.email
+                            ? undefined
+                            : "Kontakt nema email adresu"
+                        }
+                      >
+                        <MailIcon data-icon="inline-start" />
+                        Mejl
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onLog(contact)}
+                      >
+                        <PhoneOutgoingIcon data-icon="inline-start" />
+                        Evidentiraj
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+
+      {contacts.length > limit && (
+        <div className="mt-3 text-center">
+          <Button
+            variant="outline"
+            onClick={() => setLimit((value) => value + PORTION)}
+          >
+            Prikaži još ({contacts.length - limit})
+          </Button>
+        </div>
       )}
     </>
   );

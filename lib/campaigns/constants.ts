@@ -1,6 +1,7 @@
 // Konstante kampanja — dele ih klijent i server, pa ovde ne sme "server-only".
 
 import type {
+  CommunicationStatus,
   CampaignStatus,
   InboxKind,
   InboxLabel,
@@ -203,3 +204,13 @@ export function parseWindowTime(value: string): number | null {
   if (h > 24 || m > 59 || (h === 24 && m > 0)) return null;
   return h * 60 + m;
 }
+
+// Statusi kontakta u CRM-u posle kojih kampanja više ne piše tom kontaktu
+// (neko iz tima je ručno upisao ishod, npr. posle poziva)
+export const CLOSED_CONTACT_STATUSES: ReadonlySet<CommunicationStatus> =
+  new Set<CommunicationStatus>([
+    "Dobijen odgovor",
+    "Na čekanju",
+    "Prihvaćeno",
+    "Odbijeno",
+  ]);

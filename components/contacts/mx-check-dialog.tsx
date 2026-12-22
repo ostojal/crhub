@@ -237,7 +237,7 @@ export function MxCheckDialog({ onClose }: { onClose: () => void }) {
     router.refresh();
 
     if (error) toast.error(`${error} Obrisano pre greške: ${deleted}.`);
-    else toast.success(`Obrisano kontakata: ${deleted}.`);
+    else toast.success(`Prebačeno u korpu: ${deleted}.`);
 
     const gone = new Set(ids.slice(0, deleted));
     setContacts((current) =>
@@ -247,7 +247,7 @@ export function MxCheckDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Provera mejl domena</DialogTitle>
           <DialogDescription>
@@ -404,10 +404,10 @@ export function MxCheckDialog({ onClose }: { onClose: () => void }) {
               Obrisati {selectedContacts.length} kontakata?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Brišu se kontakti iz označenih grupa. Ova akcija je nepovratna:
-              kontakti nestaju sa svih projekata, zajedno sa istorijom
-              kontaktiranja, dodelama i statusima. Ako želiš samo da im se ne
-              šalje mejl, izaberi „Blokiraj za kampanje”.
+              Kontakti iz označenih grupa idu u korpu na svim projektima, a
+              njihovi zakazani mejlovi se otkazuju. Iz korpe možeš da ih vratiš.
+              Ako želiš samo da im se ne šalje mejl, izaberi „Blokiraj za
+              kampanje”.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
