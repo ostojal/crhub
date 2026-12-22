@@ -60,35 +60,6 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-// Sadržaj pišu prijavljeni članovi tima, ali se vraća u editor i šalje dalje,
-// pa se uklanja sve izvršno. Inline `style` ostaje — na njemu počiva
-// formatiranje.
-// Prvo se uklanjaju elementi zajedno sa sadržajem (da tekst iz <script> ne
-// ostane vidljiv), pa onda i eventualni usamljeni tagovi
-const DANGEROUS_ELEMENTS = "script|style|iframe|object|embed|form|base";
-const DANGEROUS_PAIRS = new RegExp(
-  `<(${DANGEROUS_ELEMENTS})\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>`,
-  "gi",
-);
-const DANGEROUS_TAGS = new RegExp(
-  `<\\/?(${DANGEROUS_ELEMENTS}|link|meta)\\b[^>]*>`,
-  "gi",
-);
-
-export function sanitizeEmailHtml(html: string): string {
-  return (
-    html
-      .replace(DANGEROUS_PAIRS, "")
-      .replace(DANGEROUS_TAGS, "")
-      // on* handleri (onclick, onerror…), sa navodnicima ili bez njih
-      .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, "")
-      .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, "")
-      .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, "")
-      .replace(/(href|src)\s*=\s*"\s*javascript:[^"]*"/gi, '$1="#"')
-      .replace(/(href|src)\s*=\s*'\s*javascript:[^']*'/gi, "$1='#'")
-  );
-}
-
 // Prazno je i "<div><br></div>" — provera gleda tekst i slike, ne markup
 export function isEmptyHtml(html: string): boolean {
   return !htmlToText(html) && !/<img\s/i.test(html);

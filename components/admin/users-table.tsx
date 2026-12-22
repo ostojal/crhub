@@ -76,9 +76,7 @@ export function UsersTable({
 
   const roleSelect = (user: AdminUser, isSelf: boolean) => (
     <Select
-      value={
-        user.role && isOneOf(user.role, ROLES) ? user.role : PENDING_VALUE
-      }
+      value={user.role && isOneOf(user.role, ROLES) ? user.role : PENDING_VALUE}
       onValueChange={(value) => handleRoleChange(user.id, value)}
       disabled={isSelf || isPending}
     >
@@ -138,58 +136,58 @@ export function UsersTable({
       </div>
 
       <div className="hidden overflow-hidden rounded-md border md:block">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead className="px-4">Korisnik</TableHead>
-            <TableHead className="px-4">Uloga</TableHead>
-            <TableHead className="px-4">Dodat</TableHead>
-            <TableHead className="px-4 text-right">Akcije</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {users.length ? (
-            users.map((user) => {
-              const isSelf = user.id === currentUserId;
-
-              return (
-                <TableRow key={user.id}>
-                  <TableCell className="px-4">
-                    <div className="flex flex-col">
-                      <span className="font-medium">
-                        {user.full_name || "—"}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {user.email || "—"}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="px-4">
-                    {roleSelect(user, isSelf)}
-                  </TableCell>
-                  <TableCell className="px-4">
-                    {format(user.created_at, "dd.MM.yyyy.")}
-                  </TableCell>
-                  <TableCell className="px-4 text-right">
-                    {!isSelf && (
-                      <DeleteUserButton
-                        userId={user.id}
-                        email={user.email || "—"}
-                      />
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })
-          ) : (
+        <Table>
+          <TableHeader>
             <TableRow>
-              <TableCell colSpan={4} className="h-24 text-center">
-                Nema korisnika.
-              </TableCell>
+              <TableHead className="px-4">Korisnik</TableHead>
+              <TableHead className="px-4">Uloga</TableHead>
+              <TableHead className="px-4">Dodat</TableHead>
+              <TableHead className="px-4 text-right">Akcije</TableHead>
             </TableRow>
-          )}
-        </TableBody>
-      </Table>
+          </TableHeader>
+          <TableBody>
+            {users.length ? (
+              users.map((user) => {
+                const isSelf = user.id === currentUserId;
+
+                return (
+                  <TableRow key={user.id}>
+                    <TableCell className="px-4">
+                      <div className="flex flex-col">
+                        <span className="font-medium">
+                          {user.full_name || "—"}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {user.email || "—"}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-4">
+                      {roleSelect(user, isSelf)}
+                    </TableCell>
+                    <TableCell className="px-4">
+                      {format(user.created_at, "dd.MM.yyyy.")}
+                    </TableCell>
+                    <TableCell className="px-4 text-right">
+                      {!isSelf && (
+                        <DeleteUserButton
+                          userId={user.id}
+                          email={user.email || "—"}
+                        />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            ) : (
+              <TableRow>
+                <TableCell colSpan={4} className="h-24 text-center">
+                  Nema korisnika.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
       </div>
     </>
   );

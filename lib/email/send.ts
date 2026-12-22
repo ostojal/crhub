@@ -15,11 +15,11 @@ import {
   extractInlineImages,
   htmlToText,
   looksLikeHtml,
-  sanitizeEmailHtml,
   textToHtml,
 } from "./html";
 import { buildMimeMessage, type MimeAttachment } from "./mime";
 import { applyPlaceholders } from "./placeholders";
+import { sanitizeEmailHtml } from "./sanitize";
 import { advanceStatusForEmail } from "./status";
 import { restoreInlineImages } from "./stored-images";
 

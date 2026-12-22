@@ -70,13 +70,14 @@ create index if not exists contact_status_contact_id_idx
 create index if not exists contacts_company_idx
   on public.contacts (company);
 
--- 5) Prvi administrator
+-- 5) Prvi administrator — zameni YOUR_ADMIN_EMAIL svojom adresom (malim
+--    slovima) pre pokretanja
 update public.users
   set role = 'admin'
-  where lower(email) = 'lukaostojic33@gmail.com';
+  where lower(email) = 'YOUR_ADMIN_EMAIL';
 
 insert into public.users (email, role)
-  select 'lukaostojic33@gmail.com', 'admin'
+  select 'YOUR_ADMIN_EMAIL', 'admin'
   where not exists (
-    select 1 from public.users where lower(email) = 'lukaostojic33@gmail.com'
+    select 1 from public.users where lower(email) = 'YOUR_ADMIN_EMAIL'
   );

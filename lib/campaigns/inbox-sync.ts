@@ -15,7 +15,7 @@ import {
   listRecentMessages,
   parseAddressHeader,
 } from "@/lib/email/gmail-read";
-import { sanitizeEmailHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import {
   describeImapError,
   isImapAuthError,

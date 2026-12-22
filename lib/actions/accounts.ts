@@ -10,7 +10,7 @@ import { checkRole } from "@/lib/dal";
 import { decryptSecret, encryptSecret } from "@/lib/email/crypto";
 import { revokeRefreshToken } from "@/lib/email/google";
 import { verifyImap } from "@/lib/email/imap";
-import { sanitizeEmailHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { verifySmtp } from "@/lib/email/smtp";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";

@@ -31,12 +31,8 @@ import type {
   LeadStatus,
   StepVariant,
 } from "@/lib/database.types";
-import {
-  extractInlineImages,
-  htmlToText,
-  isEmptyHtml,
-  sanitizeEmailHtml,
-} from "@/lib/email/html";
+import { extractInlineImages, htmlToText, isEmptyHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import {
   restoreInlineImages,
   storeInlineImages,

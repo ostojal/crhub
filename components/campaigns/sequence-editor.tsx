@@ -40,7 +40,8 @@ import {
   renderCampaignText,
   spintaxSeed,
 } from "@/lib/campaigns/render";
-import { isEmptyHtml, sanitizeEmailHtml } from "@/lib/email/html";
+import { isEmptyHtml } from "@/lib/email/html";
+import { sanitizeInBrowser } from "@/lib/email/sanitize-client";
 import type { PlaceholderContact } from "@/lib/email/placeholders";
 import { replySubject } from "@/lib/email/reply";
 import {
@@ -521,7 +522,7 @@ function PreviewDialog({
           </p>
           <div
             className="text-sm [&_a]:text-primary [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
-            dangerouslySetInnerHTML={{ __html: sanitizeEmailHtml(body) }}
+            dangerouslySetInnerHTML={{ __html: sanitizeInBrowser(body) }}
           />
         </div>
       </DialogContent>

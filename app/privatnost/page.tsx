@@ -10,7 +10,15 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const UPDATED_AT = "25. jul 2026.";
+const UPDATED_AT = "22. decembar 2026.";
+
+function Scope({ children }: { children: string }) {
+  return (
+    <code className="rounded bg-foreground/5 px-1 py-0.5 text-xs break-all">
+      {children}
+    </code>
+  );
+}
 
 export default function PrivacyPage() {
   return (
@@ -84,7 +92,22 @@ export default function PrivacyPage() {
                 Mejlovi poslati iz aplikacije:
               </span>{" "}
               primalac, CC/BCC, naslov, tekst, izabrani prilozi, vreme slanja i
-              status slanja.
+              status slanja. U kampanjama u kojima je praćenje uključeno beleži
+              se i da li je mejl otvoren i da li je kliknut link u njemu.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">
+                Odgovori na te mejlove:
+              </span>{" "}
+              pošiljalac, naslov, tekst i vreme odgovora, automatskih odgovora i
+              obaveštenja o neisporučenim mejlovima.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">
+                Lista blokiranih adresa:
+              </span>{" "}
+              adrese koje su se odjavile ili na koje mejl nije mogao da bude
+              isporučen, da im aplikacija više ne bi pisala.
             </li>
           </ul>
         </section>
@@ -93,7 +116,7 @@ export default function PrivacyPage() {
           <h2 className="text-base font-semibold text-foreground">
             3. Podaci sa Google naloga
           </h2>
-          <p>Aplikacija koristi Google naloge na dva načina:</p>
+          <p>Aplikacija koristi Google naloge na tri načina:</p>
           <ul className="ml-5 list-disc space-y-1.5">
             <li>
               <span className="font-medium text-foreground">Prijava</span> —
@@ -103,34 +126,52 @@ export default function PrivacyPage() {
             </li>
             <li>
               <span className="font-medium text-foreground">
-                Slanje mejlova
+                Lični Gmail nalog člana tima
               </span>{" "}
-              — uz dozvolu{" "}
-              <code className="rounded bg-foreground/5 px-1 py-0.5 text-xs">
-                https://www.googleapis.com/auth/gmail.send
-              </code>{" "}
-              aplikacija šalje isključivo one mejlove koje korisnik sam sastavi
-              i pošalje ili zakaže u aplikaciji, sa njegove adrese.
+              — dozvola{" "}
+              <Scope>https://www.googleapis.com/auth/gmail.send</Scope> služi za
+              slanje mejlova koje korisnik sastavi i pošalje ili zakaže u
+              aplikaciji, i dnevnog pregleda koji aplikacija šalje samom
+              korisniku ako ga je uključio. Dozvola{" "}
+              <Scope>https://www.googleapis.com/auth/gmail.metadata</Scope>{" "}
+              služi da se pročitaju zaglavlja (pošiljalac, primalac, naslov,
+              vreme) i kratak izvod poruka u nitima mejlova poslatih iz
+              aplikacije, da bi se prepoznalo da je stigao odgovor i da bi
+              nastavak prepiske otišao u istu nit. Sadržaj poruka ovom dozvolom
+              nije dostupan.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">
+                Nalozi za kampanje
+              </span>{" "}
+              — nalog koji administrator ili urednik posebno poveže za slanje
+              kampanja traži{" "}
+              <Scope>https://www.googleapis.com/auth/gmail.send</Scope> i{" "}
+              <Scope>https://www.googleapis.com/auth/gmail.readonly</Scope>.
+              Aplikacija u sandučetu tog naloga traži odgovore na mejlove iz
+              kampanja, automatske odgovore i obaveštenja o neisporučenim
+              mejlovima. Takve poruke (pošiljalac, naslov, tekst i vreme) čuva i
+              prikazuje u Inbox-u aplikacije. Ostale poruke se ne čuvaju: za
+              njih se proveravaju samo zaglavlja, da bi se utvrdilo da nisu
+              odgovor.
             </li>
           </ul>
           <p>
-            {APP_NAME} <span className="font-medium">ne čita</span>,{" "}
-            <span className="font-medium">ne pretražuje</span>,{" "}
-            <span className="font-medium">ne menja</span> i{" "}
+            {APP_NAME} <span className="font-medium">ne menja</span> i{" "}
             <span className="font-medium">ne briše</span> poruke iz Gmail
             sandučeta, niti pristupa kontaktima, kalendaru ili fajlovima sa
             Google naloga.
           </p>
           <p>
-            Da bi zakazani mejl mogao da bude poslat i kada korisnik nije
-            prijavljen, aplikacija čuva Google „refresh token” tog korisnika.
-            Token se u bazi čuva šifrovan (AES-256-GCM) i koristi se isključivo
-            za slanje opisanih mejlova.
+            Da bi zakazani mejl mogao da bude poslat i odgovor prepoznat i kada
+            korisnik nije prijavljen, aplikacija čuva Google „refresh token”
+            povezanog naloga. Token se u bazi čuva šifrovan (AES-256-GCM) i
+            koristi se isključivo za opisane namene.
           </p>
           <p>
             Povezivanje Gmail naloga je dobrovoljno i prekida se u svakom
-            trenutku — u samoj aplikaciji (stranica „Mejlovi” → „Prekini vezu”)
-            ili na{" "}
+            trenutku — u samoj aplikaciji (stranica „Mejlovi”, a za naloge za
+            kampanje „Kampanje” → „Nalozi”) ili na{" "}
             <a
               href="https://myaccount.google.com/permissions"
               className="underline underline-offset-4"
@@ -174,7 +215,8 @@ export default function PrivacyPage() {
           <p>
             Podaci se čuvaju u bazi kod pružaoca usluge Supabase, a aplikacija
             je hostovana na Vercelu. Ti pružaoci obrađuju podatke isključivo u
-            ulozi tehničke infrastrukture. Mejlovi se šalju preko Gmail API-ja.
+            ulozi tehničke infrastrukture. Mejlovi se šalju preko Gmail API-ja
+            ili preko mejl servera (SMTP/IMAP) koji administrator sam podesi.
           </p>
           <p>
             Podatke ne prodajemo, ne ustupamo trećim licima za reklamiranje i ne

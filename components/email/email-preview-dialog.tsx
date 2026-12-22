@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import type { EmailDetails } from "@/lib/actions/emails";
 import { EMAIL_STATUS_LABELS, type EmailStatus } from "@/lib/constants";
-import { looksLikeHtml, sanitizeEmailHtml, textToHtml } from "@/lib/email/html";
+import { looksLikeHtml, textToHtml } from "@/lib/email/html";
+import { sanitizeInBrowser } from "@/lib/email/sanitize-client";
 import { formatBytes } from "@/lib/format";
 import { format } from "date-fns";
 import { PaperclipIcon } from "lucide-react";
@@ -29,7 +30,7 @@ export function EmailPreviewDialog({
   email: LoadedEmail;
   onClose: () => void;
 }) {
-  const html = sanitizeEmailHtml(
+  const html = sanitizeInBrowser(
     looksLikeHtml(email.body) ? email.body : textToHtml(email.body),
   );
 

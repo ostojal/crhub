@@ -22,9 +22,9 @@ select cron.schedule(
   '* * * * *',
   $$
   select net.http_post(
-    url := 'https://cr.fondigital.org/api/emails/process',
+    url := 'YOUR_APP_URL/api/emails/process',
     headers := jsonb_build_object(
-      'Authorization', 'Bearer eeea8239ca2d29b69270feb552ecf27df1cc73e561034c908dd8ba031d17d1f6',
+      'Authorization', 'Bearer YOUR_CRON_SECRET',
       'Content-Type', 'application/json'
     ),
     body := '{}'::jsonb,

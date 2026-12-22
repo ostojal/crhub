@@ -814,8 +814,8 @@ function SettingsDialog({
               />
               <span>
                 Postepeno zagrevanje — kreće od manjeg broja mejlova dnevno i
-                svakog dana raste, do dnevnog limita. Preporučeno za nove
-                naloge i domene.
+                svakog dana raste, do dnevnog limita. Preporučeno za nove naloge
+                i domene.
               </span>
             </label>
             {rampUp && (

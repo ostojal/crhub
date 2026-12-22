@@ -10,7 +10,8 @@ import { checkProjectRole, checkRole, hasContactAccess } from "@/lib/dal";
 import type { Database } from "@/lib/database.types";
 import { decryptSecret } from "@/lib/email/crypto";
 import { revokeRefreshToken } from "@/lib/email/google";
-import { isEmptyHtml, sanitizeEmailHtml } from "@/lib/email/html";
+import { isEmptyHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { replySubject } from "@/lib/email/reply";
 import { claimEmail, sendClaimedEmail } from "@/lib/email/send";
 import {

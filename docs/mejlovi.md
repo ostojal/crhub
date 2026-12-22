@@ -17,8 +17,13 @@ Sve se radi u **istom projektu** u kom već postoji OAuth klijent za prijavu.
    Ništa drugo se ne uključuje — bez service account-a, bez Pub/Sub-a.
 
 2. **OAuth consent screen**
-   - Dodaj scope `https://www.googleapis.com/auth/gmail.send` (Google ga
-     označava kao _sensitive_).
+   - Dodaj scope-ove `https://www.googleapis.com/auth/gmail.send` (_sensitive_)
+     i `https://www.googleapis.com/auth/gmail.metadata` (_restricted_; zaglavlja
+     u nitima poslatih mejlova, za prepoznavanje odgovora). Ako se koriste
+     nalozi za kampanje, treba i `https://www.googleapis.com/auth/gmail.readonly`
+     (_restricted_, vidi `docs/kampanje.md`).
+   - Kad se spisak dozvola promeni, uskladi i politiku privatnosti
+     (`app/privatnost/page.tsx`) i javnu početnu (`components/landing.tsx`).
    - **Objavi aplikaciju u Production** (dugme _Publish app_).
      ⚠️ Ovo je važno: u _Testing_ modu Google gasi refresh tokene posle 7 dana,
      pa bi svima veza pucala jednom nedeljno.

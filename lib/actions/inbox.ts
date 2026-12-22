@@ -7,12 +7,8 @@ import { COMMUNICATION_STATUSES, MAX_BODY_CHARS } from "@/lib/constants";
 import { setContactStatus } from "@/lib/contact-status";
 import { checkRole, type CurrentUser } from "@/lib/dal";
 import type { InboxLabel, InboxMessageRow } from "@/lib/database.types";
-import {
-  extractInlineImages,
-  htmlToText,
-  isEmptyHtml,
-  sanitizeEmailHtml,
-} from "@/lib/email/html";
+import { extractInlineImages, htmlToText, isEmptyHtml } from "@/lib/email/html";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { replySubject } from "@/lib/email/reply";
 import { claimEmail, sendClaimedEmail } from "@/lib/email/send";
 import {
