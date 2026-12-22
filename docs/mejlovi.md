@@ -74,6 +74,9 @@ U SQL editoru pokreni redom:
    transakciji u kojoj je dodata.
 5. `db/projects.sql` — deli podatke po projektima (šabloni, prilozi, mejlovi i
    istorija dobijaju `project_id`). Vidi `docs/projekti.md`.
+6. `db/campaigns.sql` — kampanje i Inbox. Vidi `docs/kampanje.md`.
+7. `db/2026-12-1-status.sql`, pa **posebno** `db/2026-12-2-unapredjenja.sql`.
+   Vidi `docs/rad-u-crm.md`.
 
 Sve skripte su idempotentne.
 
@@ -191,8 +194,14 @@ select id, status, error, scheduled_at from public.emails           -- stanje ou
 - **„Gmail veza je istekla”** — korisnik je opozvao pristup ili je aplikacija
   ostala u _Testing_ modu. Veza se označi kao neispravna, a korisnik na
   `/mejlovi` dobija poziv da poveže nalog ponovo.
-- **Mejl u statusu „Neuspešan”** — razlog piše uz sam mejl. Nema automatskog
-  ponavljanja; mejl se sastavlja ponovo (svesna odluka, da se ne bi desilo
-  dvostruko slanje).
+- **Mejl u statusu „Neuspešan”** — razlog piše uz sam mejl, a kontakt dobija
+  status „Neuspelo”. Kad Gmail ne radi ili ima previše zahteva, mejl ostaje u
+  redu i šalje se ponovo sam (posle 2 minuta do 2 sata, odnosno 15 minuta do 12
+  sati). „Neuspešan” postaje tek kad svi pokušaji propadnu. Ako se ne zna da li
+  je mejl otišao, ne ponavlja se, da ne bi stigao dva puta.
+- **Mejl u statusu „Otkazan” sa razlogom** — pošiljaocu je u međuvremenu
+  ukinut pristup ili je kontakt u korpi. Proverava se u trenutku slanja.
+- **Adresa je blokirana** — uz status kontakta stoji oznaka, a kompozer traži
+  da se potvrdi „Pošalji svejedno”.
 - **Zakazani mejl kasni** — cron radi u minutnom ritmu, pa je odstupanje do
   ~1 minut normalno.

@@ -1,3 +1,19 @@
+# CR HUB
+
+CRM za vođenje poslovnih kontakata, slanje mejlova i kampanje.
+
+Uputstva:
+
+- [Mejlovi](docs/mejlovi.md): Google podešavanje, promenljive okruženja, cron
+- [Kampanje i Inbox](docs/kampanje.md)
+- [Firme, zadaci, obaveštenja, korpa i istorija](docs/rad-u-crm.md)
+- [Projekti](docs/projekti.md)
+
+SQL skripte u `db/` se pokreću ručno u Supabase SQL editoru; redosled je u
+[docs/mejlovi.md](docs/mejlovi.md#2-supabase).
+
+---
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
