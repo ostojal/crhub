@@ -66,7 +66,9 @@ function ceilToMinute(t: number): number {
 }
 
 function nextMidnight(t: number, timeZone: string): number {
-  return startOfZonedDay(new Date(t + 86_400_000), timeZone).getTime();
+  // Od početka dana pa 36 sati: dan sa pomeranjem sata traje 23 ili 25 sati
+  const today = startOfZonedDay(new Date(t), timeZone).getTime();
+  return startOfZonedDay(new Date(today + 36 * 3_600_000), timeZone).getTime();
 }
 
 export async function forecastCampaign(
@@ -119,10 +121,12 @@ export async function forecastCampaign(
     supabase
       .from("campaign_leads")
       .select(
-        "id, email, next_step, next_send_at, account_id, contacts(first_name, last_name)",
+        "id, email, next_step, next_send_at, account_id, contacts!inner(first_name, last_name)",
       )
       .eq("campaign_id", campaign.id)
-      .eq("status", "active");
+      .eq("status", "active")
+      // Leadu čiji je kontakt u korpi engine ne šalje
+      .is("contacts.deleted_at", null);
 
   const [accountSent, campaignSent, { data: followUps }, { data: fresh }] =
     await Promise.all([

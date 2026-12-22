@@ -6,15 +6,16 @@ import {
   INTEREST_TAGS,
   NOTE_TYPE,
 } from "@/lib/constants";
-import { setContactStatus } from "@/lib/contact-status";
+import { setContactsStatus } from "@/lib/contact-status";
+import { MAX_BULK } from "@/lib/contacts/bulk";
 import { checkProjectRole } from "@/lib/dal";
+import { chunks } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 import { cleanText, isId, isOneOf } from "@/lib/validate";
 import { revalidatePath } from "next/cache";
 
 const NO_PERMISSION = "Nemaš dozvolu za ovu akciju.";
-const MAX_BULK = 25;
 
 export type LogInteractionInput = {
   type: string;
@@ -65,14 +66,20 @@ export async function logInteractions(
   const supabase = createClient();
 
   if (me.role === "user") {
-    const { data: assignments } = await supabase
-      .from("assignments")
-      .select("contact_id")
-      .eq("project_id", project.id)
-      .in("contact_id", contactIds)
-      .eq("user_id", me.id);
+    const parts = await Promise.all(
+      chunks(contactIds).map((part) =>
+        supabase
+          .from("assignments")
+          .select("contact_id")
+          .eq("project_id", project.id)
+          .in("contact_id", part)
+          .eq("user_id", me.id),
+      ),
+    );
 
-    const assignedIds = new Set((assignments ?? []).map((a) => a.contact_id));
+    const assignedIds = new Set(
+      parts.flatMap(({ data }) => (data ?? []).map((a) => a.contact_id)),
+    );
     if (!contactIds.every((id) => assignedIds.has(id))) {
       return { ok: false, error: NO_PERMISSION };
     }
@@ -93,32 +100,28 @@ export async function logInteractions(
   }
 
   if (newStatus !== undefined || interestTag !== undefined) {
-    for (const contactId of contactIds) {
-      const statusOk = await setContactStatus(
-        supabase,
-        project.id,
-        contactId,
-        {
-          ...(newStatus !== undefined && { communication_status: newStatus }),
-          ...(interestTag !== undefined && { interest_tag: interestTag }),
-        },
-        me.email,
-      );
+    const statusOk = await setContactsStatus(
+      supabase,
+      project.id,
+      contactIds,
+      {
+        ...(newStatus !== undefined && { communication_status: newStatus }),
+        ...(interestTag !== undefined && { interest_tag: interestTag }),
+      },
+      me.email,
+    );
 
-      if (!statusOk) {
-        return {
-          ok: false,
-          error: "Kontaktiranje je zabeleženo, ali status nije izmenjen.",
-        };
-      }
+    if (!statusOk) {
+      return {
+        ok: false,
+        error: "Kontaktiranje je zabeleženo, ali status nije izmenjen.",
+      };
     }
   }
 
   revalidatePath("/");
   revalidatePath("/contacts");
-  for (const contactId of contactIds) {
-    revalidatePath(`/contacts/${contactId}`);
-  }
+  revalidatePath("/contacts/[id]", "page");
   revalidatePath("/moji-kontakti");
   revalidatePath("/analitika");
   // Strana firme prikazuje status i broj kontaktiranja

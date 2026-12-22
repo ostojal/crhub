@@ -109,15 +109,25 @@ export async function hasContactAccess(
   contactId: number,
   projectId: number,
 ): Promise<boolean> {
-  if (user.role === "admin" || user.role === "editor") return true;
-
   const supabase = createClient();
+
+  if (user.role === "admin" || user.role === "editor") {
+    const { data } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("id", contactId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    return !!data;
+  }
+
   const { data } = await supabase
     .from("assignments")
-    .select("id")
+    .select("id, contacts!inner(id)")
     .eq("project_id", projectId)
     .eq("contact_id", contactId)
     .eq("user_id", user.id)
+    .is("contacts.deleted_at", null)
     .limit(1)
     .maybeSingle();
 
@@ -125,12 +135,15 @@ export async function hasContactAccess(
 }
 
 // Admin i urednik smeju svaki kontakt; user samo kontakt koji mu je dodeljen
-// na aktivnom projektu
+// na aktivnom projektu. Admin otvara i kontakt iz korpe, da bi mogao da ga
+// vrati.
 export async function requireContactAccess(
   contactId: number,
   projectId: number,
 ): Promise<CurrentUser> {
   const user = await requireUser();
+  // Da li kontakt postoji (i da li je u korpi) za njih proverava stranica
+  if (user.role === "admin" || user.role === "editor") return user;
   if (await hasContactAccess(user, contactId, projectId)) return user;
 
   redirect("/");

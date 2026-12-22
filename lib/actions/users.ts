@@ -1,7 +1,9 @@
 "use server";
 
 import { ROLES, type Role } from "@/lib/constants";
+import { logAudit } from "@/lib/audit";
 import { checkRole } from "@/lib/dal";
+import { cancelScheduledForUser } from "@/lib/email/send";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 import { escapeLike, isId, isOneOf, normalizeEmail } from "@/lib/validate";
@@ -57,27 +59,24 @@ export async function updateUserRole(
 
   const supabase = createClient();
 
-  if (role !== "admin") {
-    const { data: target } = await supabase
+  const { data: target } = await supabase
+    .from("users")
+    .select("role, email")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!target) return { ok: false, error: "Korisnik ne postoji." };
+
+  if (role !== "admin" && target.role === "admin") {
+    const { count } = await supabase
       .from("users")
-      .select("role")
-      .eq("id", userId)
-      .maybeSingle();
+      .select("id", { count: "exact", head: true })
+      .eq("role", "admin");
 
-    if (!target) return { ok: false, error: "Korisnik ne postoji." };
-
-    if (target.role === "admin") {
-      const { count } = await supabase
-        .from("users")
-        .select("id", { count: "exact", head: true })
-        .eq("role", "admin");
-
-      if ((count ?? 0) <= 1) {
-        return {
-          ok: false,
-          error: "Ne možeš ukloniti poslednjeg administratora.",
-        };
-      }
+    if ((count ?? 0) <= 1) {
+      return {
+        ok: false,
+        error: "Ne možeš ukloniti poslednjeg administratora.",
+      };
     }
   }
 
@@ -88,8 +87,34 @@ export async function updateUserRole(
 
   if (error) return { ok: false, error: "Greška pri izmeni uloge." };
 
+  await logAudit(supabase, {
+    action: "user.role",
+    actor: me.email,
+    subject: target.email,
+    details: { from: target.role || null, to: role },
+  });
+
+  // Bez uloge nema ni slanja: sve što je zakazao se otkazuje odmah
+  const cancelled =
+    role === null
+      ? await cancelScheduledForUser(
+          supabase,
+          userId,
+          "Pošiljaocu je ukinut pristup aplikaciji.",
+          me.email,
+        )
+      : 0;
+
   revalidatePath("/admin/users");
-  return { ok: true, message: "Uloga je izmenjena." };
+  revalidatePath("/mejlovi");
+  if (role !== null) return { ok: true, message: "Uloga je izmenjena." };
+  return {
+    ok: true,
+    message:
+      cancelled > 0
+        ? `Pristup je ukinut. Otkazano zakazanih mejlova: ${cancelled}.`
+        : "Pristup je ukinut.",
+  };
 }
 
 export async function deleteUser(userId: number): Promise<ActionResult> {
@@ -103,30 +128,59 @@ export async function deleteUser(userId: number): Promise<ActionResult> {
 
   const supabase = createClient();
 
-  const { count } = await supabase
-    .from("interactions")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId);
-
-  if ((count ?? 0) > 0) {
+  // Sve što bi zaustavilo brisanje se proverava pre prve izmene, da brisanje
+  // ne stane na pola (dodele obrisane, a korisnik ostao)
+  const [{ data: target }, ...history] = await Promise.all([
+    supabase.from("users").select("email, role").eq("id", userId).maybeSingle(),
+    supabase
+      .from("interactions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId),
+    supabase
+      .from("emails")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId),
+    supabase
+      .from("tasks")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .is("done_at", null),
+  ]);
+  if (!target) return { ok: false, error: "Korisnik ne postoji." };
+  if (history.some((result) => result.error)) {
+    return { ok: false, error: "Greška pri proveri korisnika." };
+  }
+  if (history.some((result) => (result.count ?? 0) > 0)) {
     return {
       ok: false,
       error:
-        "Korisnik ima evidentirane interakcije — umesto brisanja ukloni mu pristup.",
+        "Korisnik ima kontaktiranja, mejlove ili otvorene zadatke. Umesto brisanja mu ukini pristup.",
     };
   }
 
-  const { error: assignmentsError } = await supabase
+  const { data: assignments, error: assignmentsError } = await supabase
     .from("assignments")
     .delete()
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("project_id, contact_id, user_id, assigned_by, assigned_at");
 
   if (assignmentsError) {
     return { ok: false, error: "Greška pri brisanju dodela korisnika." };
   }
 
   const { error } = await supabase.from("users").delete().eq("id", userId);
-  if (error) return { ok: false, error: "Greška pri brisanju korisnika." };
+  if (error) {
+    // Vrati dodele, da neuspelo brisanje ne ostavi trag
+    if (assignments?.length) {
+      await supabase.from("assignments").insert(assignments);
+    }
+    return { ok: false, error: "Greška pri brisanju korisnika." };
+  }
+  await logAudit(supabase, {
+    action: "user.delete",
+    actor: me.email,
+    subject: target.email,
+  });
 
   revalidatePath("/admin/users");
   revalidatePath("/contacts");

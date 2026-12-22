@@ -13,7 +13,7 @@ import type {
 import { extractInlineImages, htmlToText } from "@/lib/email/html";
 import type { PlaceholderContact } from "@/lib/email/placeholders";
 import { replySubject } from "@/lib/email/reply";
-import { advanceStatusForEmail } from "@/lib/email/status";
+import { advanceStatusForEmail, markContactFailed } from "@/lib/email/status";
 import { restoreInlineImages } from "@/lib/email/stored-images";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
@@ -21,6 +21,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   effectiveDailyLimit,
   markAccountBroken,
+  pauseAccount,
   sendFromAccount,
 } from "./accounts";
 import { addToBlocklist, loadBlocklist, type Blocklist } from "./blocklist";
@@ -30,7 +31,7 @@ import {
   UNSUBSCRIBE_PLACEHOLDER,
   unresolvedPlaceholders,
 } from "./render";
-import { maxIntervalOf } from "./constants";
+import { CLOSED_CONTACT_STATUSES, maxIntervalOf } from "./constants";
 import { isInSendWindow, startOfZonedDay } from "./time";
 import {
   newTrackingToken,
@@ -53,15 +54,6 @@ const MAX_ATTEMPTS = 3;
 const LEADS_PER_CAMPAIGN = 40;
 const MAX_ERROR_LENGTH = 500;
 
-// Statusi kontakta u CRM-u posle kojih kampanja više ne piše tom kontaktu
-// (neko iz tima je ručno upisao ishod, npr. posle poziva)
-const CLOSED_CONTACT_STATUSES = new Set<CommunicationStatus>([
-  "Dobijen odgovor",
-  "Na čekanju",
-  "Prihvaćeno",
-  "Odbijeno",
-]);
-
 export type CampaignTickResult = {
   campaigns: number;
   sent: number;
@@ -79,11 +71,13 @@ type AccountState = {
 };
 
 type LeadWithContact = CampaignLeadRow & {
-  contacts: (PlaceholderContact & { email: string | null }) | null;
+  contacts:
+    | (PlaceholderContact & { email: string | null; deleted_at: string | null })
+    | null;
 };
 
 const LEAD_SELECT =
-  "*, contacts(first_name, last_name, company, job_title, city, email, gender, vocative)";
+  "*, contacts(first_name, last_name, company, job_title, city, email, gender, vocative, deleted_at)";
 
 function minutesFromNow(minutes: number, from = new Date()): string {
   return new Date(from.getTime() + minutes * 60_000).toISOString();
@@ -136,16 +130,24 @@ export async function processCampaigns(
     if (Date.now() > deadline) break;
     result.campaigns += 1;
 
-    const outcome = await processCampaign(
-      supabase,
-      campaign,
-      accounts,
-      blocklist,
-      deadline,
-    );
-    result.sent += outcome.sent;
-    result.failed += outcome.failed;
-    if (outcome.completed) result.completed += 1;
+    // Greška u jednoj kampanji ne sme da zaustavi ostale ni čitanje odgovora
+    try {
+      const outcome = await processCampaign(
+        supabase,
+        campaign,
+        accounts,
+        blocklist,
+        deadline,
+      );
+      result.sent += outcome.sent;
+      result.failed += outcome.failed;
+      if (outcome.completed) result.completed += 1;
+    } catch (error) {
+      console.error(`[campaigns] Kampanja ${campaign.id}:`, error);
+      result.error = `Kampanja ${campaign.id}: ${
+        error instanceof Error ? error.message : "neočekivana greška"
+      }`;
+    }
   }
 
   return result;
@@ -362,6 +364,7 @@ async function processCampaign(
       supabase,
       campaign.project_id,
       leads.map((l) => l.contact_id),
+      campaign.stop_on_reply,
     );
 
     for (const lead of leads) {
@@ -371,6 +374,14 @@ async function processCampaign(
       const step = steps.find((s) => s.position === lead.next_step);
       if (!step) {
         await setLead(supabase, lead.id, { status: "completed" });
+        continue;
+      }
+
+      if (lead.contacts?.deleted_at) {
+        await setLead(supabase, lead.id, {
+          status: "paused",
+          last_error: "Kontakt je u korpi.",
+        });
         continue;
       }
 
@@ -458,6 +469,7 @@ async function closedContacts(
   supabase: Client,
   projectId: number,
   contactIds: number[],
+  stopOnReply: boolean,
 ): Promise<Map<number, CommunicationStatus>> {
   const closed = new Map<number, CommunicationStatus>();
   if (contactIds.length === 0) return closed;
@@ -473,6 +485,11 @@ async function closedContacts(
   for (const row of data ?? []) {
     if (row.contact_id === null || seen.has(row.contact_id)) continue;
     seen.add(row.contact_id);
+    // "Zaustavi kad odgovori" je isključeno: sam odgovor ne prekida niz, a
+    // ishod koji je tim upisao ("Odbijeno", "Prihvaćeno"…) i dalje prekida
+    if (!stopOnReply && row.communication_status === "Dobijen odgovor") {
+      continue;
+    }
     if (
       row.communication_status &&
       CLOSED_CONTACT_STATUSES.has(row.communication_status)
@@ -534,11 +551,13 @@ async function sendStep(
       html,
     });
 
-  // Prethodni mejlovi istom leadu — za nastavak niti
+  // Prethodni mejlovi istom leadu u ovom krugu — za nastavak niti. Posle
+  // "Kreni ispočetka" niz počinje novom niti.
   const { data: previousRows } = await supabase
     .from("emails")
     .select("id, subject, message_id, gmail_thread_id, account_id")
     .eq("campaign_lead_id", lead.id)
+    .eq("campaign_round", lead.round)
     .eq("status", "sent")
     .order("campaign_step", { ascending: true });
   const previous = (previousRows ?? []) as PreviousEmail[];
@@ -626,6 +645,7 @@ async function sendStep(
       campaign_id: campaign.id,
       campaign_lead_id: lead.id,
       campaign_step: step.position,
+      campaign_round: lead.round,
       step_variant: variantIndex,
       account_id: account.id,
       tracking_token: token,
@@ -701,11 +721,35 @@ async function sendStep(
     );
     await supabase
       .from("email_accounts")
-      .update({ last_error: null })
+      .update({
+        last_error: null,
+        rate_limit_hits: 0,
+        rate_limited_until: null,
+      })
       .eq("id", account.id)
-      .not("last_error", "is", null);
+      .or("last_error.not.is.null,rate_limit_hits.gt.0");
 
     return "sent";
+  }
+
+  if (
+    result.kind === "rate" ||
+    (result.kind === "temporary" && result.outage)
+  ) {
+    // Mejl nije otišao i nije kriv ni lead ni primalac: red se uklanja, lead
+    // ne gubi pokušaj i nastavlja čim nalogu prođe pauza
+    await supabase.from("emails").delete().eq("id", email.id);
+    const until = await pauseAccount(
+      supabase,
+      account,
+      result.kind === "rate" ? "rate" : "outage",
+      result.error,
+      result.retryAt,
+    );
+    await setLead(supabase, lead.id, {
+      next_send_at: step.position > 1 ? until : lead.next_send_at,
+    });
+    return "failed";
   }
 
   await supabase
@@ -715,6 +759,20 @@ async function sendStep(
       error: result.error.slice(0, MAX_ERROR_LENGTH),
     })
     .eq("id", email.id);
+
+  if (result.kind === "unknown") {
+    await setLead(supabase, lead.id, {
+      status: "error",
+      last_error: result.error.slice(0, MAX_ERROR_LENGTH),
+    });
+    await markContactFailed(
+      supabase,
+      campaign.project_id,
+      lead.contact_id,
+      account.email,
+    );
+    return "failed";
+  }
 
   if (result.kind === "auth") {
     await markAccountBroken(supabase, account.id, result.error);
@@ -737,6 +795,12 @@ async function sendStep(
       last_error: result.error.slice(0, MAX_ERROR_LENGTH),
     });
     await addToBlocklist(supabase, lead.email, "bounce");
+    await markContactFailed(
+      supabase,
+      campaign.project_id,
+      lead.contact_id,
+      account.email,
+    );
     return "failed";
   }
 
@@ -748,6 +812,14 @@ async function sendStep(
     next_send_at: minutesFromNow(RETRY_BASE_MINUTES * attempts),
     last_error: result.error.slice(0, MAX_ERROR_LENGTH),
   });
+  if (status === "error") {
+    await markContactFailed(
+      supabase,
+      campaign.project_id,
+      lead.contact_id,
+      account.email,
+    );
+  }
   if (result.kind === "other") {
     await supabase
       .from("email_accounts")

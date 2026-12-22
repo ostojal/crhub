@@ -119,8 +119,15 @@ function firstWord(name: string | null | undefined): string {
 export function parseGender(value: string | null | undefined): Gender | null {
   const v = (value ?? "").trim().toLowerCase();
   if (!v) return null;
-  if (/^(m|muški|muski|musko|muško|male|man|mr)\b/.test(v)) return "m";
-  if (/^(ž|z|f|ženski|zenski|zensko|žensko|female|woman|mrs|ms)\b/.test(v)) {
+  // Prva reč do razmaka ili znaka. Ne koristi se \b: za njega "ž" nije slovo,
+  // pa se "ž" nije prepoznavalo.
+  const word = v.match(/^\p{L}+/u)?.[0] ?? "";
+  if (/^(m|mu[šs]k[aio]|mu[šs]karac|male|man|mr)$/.test(word)) return "m";
+  if (
+    /^(ž|z|f|[žz]ensk[aio]|[žz]ena|female|woman|mrs|ms|gđa|gdja|gospođa)$/.test(
+      word,
+    )
+  ) {
     return "f";
   }
   return null;

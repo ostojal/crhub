@@ -22,8 +22,8 @@ export function isTrackingToken(value: string): boolean {
 
 function signingKey(): Buffer {
   const secret =
-    process.env.TRACKING_SECRET ??
-    process.env.GOOGLE_TOKEN_ENC_KEY ??
+    process.env.TRACKING_SECRET ||
+    process.env.GOOGLE_TOKEN_ENC_KEY ||
     process.env.CRON_SECRET;
   if (!secret) throw new Error("Nedostaje tajna za potpis linkova.");
   return createHmac("sha256", secret).update("crhub-click-tracking").digest();

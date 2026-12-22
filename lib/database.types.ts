@@ -16,6 +16,7 @@ export type CommunicationStatus =
   | "Poslato"
   | "Poslati follow up"
   | "Poslat follow up"
+  | "Neuspelo"
   | "Dobijen odgovor"
   | "Na čekanju"
   | "Prihvaćeno"
@@ -81,8 +82,13 @@ export type EmailAccountRow = {
   next_available_at: string;
   imap_uidvalidity: number | null;
   imap_last_uid: number | null;
+  // Poslednji pokušaj čitanja i poslednje uspešno čitanje: posle prekida se
+  // čita od uspešnog
   last_synced_at: string | null;
+  last_sync_ok_at: string | null;
   last_sync_error: string | null;
+  rate_limit_hits: number;
+  rate_limited_until: string | null;
   created_by: number | null;
   created_at: string;
   updated_at: string;
@@ -157,6 +163,8 @@ export type CampaignLeadRow = {
   attempts: number;
   last_error: string | null;
   custom_fields: Record<string, string>;
+  // Krug niza; "Kreni ispočetka" ga povećava
+  round: number;
   created_at: string;
 };
 
@@ -205,6 +213,85 @@ export type BlocklistRow = {
   created_at: string;
 };
 
+// --- db/2026-12-2-unapredjenja.sql ---
+
+export type CompanyRow = {
+  id: number;
+  name: string;
+  website: string | null;
+  city: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PartnershipStage =
+  "potential" | "contacted" | "negotiation" | "won" | "lost";
+
+export type Currency = "EUR" | "RSD";
+
+export type PartnershipRow = {
+  id: number;
+  project_id: number;
+  company_id: number;
+  stage: PartnershipStage;
+  value: number | null;
+  currency: Currency;
+  notes: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TaskRow = {
+  id: number;
+  project_id: number;
+  contact_id: number | null;
+  user_id: number;
+  title: string;
+  notes: string | null;
+  // Datum bez vremena, "YYYY-MM-DD"
+  due_date: string;
+  done_at: string | null;
+  created_by: number | null;
+  created_at: string;
+};
+
+export type NotificationKind =
+  "reply" | "bounce" | "account" | "gmail" | "send_failed" | "task";
+
+export type NotificationRow = {
+  id: number;
+  user_id: number;
+  kind: NotificationKind;
+  title: string;
+  body: string | null;
+  href: string | null;
+  dedupe_key: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+export type CronName = "emails" | "campaigns";
+
+export type CronHeartbeatRow = {
+  name: CronName;
+  last_run_at: string;
+  last_error: string | null;
+};
+
+export type AuditLogRow = {
+  id: number;
+  project_id: number | null;
+  contact_id: number | null;
+  company_id: number | null;
+  actor: string;
+  action: string;
+  subject: string | null;
+  details: { [key: string]: Json | undefined };
+  created_at: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -239,6 +326,8 @@ export interface Database {
           full_name: string | null;
           role: string | null;
           email_signature: string | null;
+          daily_digest: boolean;
+          last_digest_on: string | null;
           created_at: string;
         };
         Insert: {
@@ -247,6 +336,8 @@ export interface Database {
           full_name?: string | null;
           role?: string | null;
           email_signature?: string | null;
+          daily_digest?: boolean;
+          last_digest_on?: string | null;
           created_at?: string;
         };
         Update: {
@@ -255,6 +346,8 @@ export interface Database {
           full_name?: string | null;
           role?: string | null;
           email_signature?: string | null;
+          daily_digest?: boolean;
+          last_digest_on?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -305,6 +398,11 @@ export interface Database {
           notes: string | null;
           gender: string | null;
           vocative: string | null;
+          // Održava ga okidač u bazi, po nazivu u koloni company
+          company_id: number | null;
+          // U korpi
+          deleted_at: string | null;
+          deleted_by: string | null;
           created_at: string;
         };
         Insert: {
@@ -321,6 +419,8 @@ export interface Database {
           notes?: string | null;
           gender?: string | null;
           vocative?: string | null;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
           created_at?: string;
         };
         Update: {
@@ -337,9 +437,13 @@ export interface Database {
           notes?: string | null;
           gender?: string | null;
           vocative?: string | null;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          Rel<"contacts_company_id_fkey", "company_id", "companies">,
+        ];
       };
       assignments: {
         Row: {
@@ -667,6 +771,9 @@ export interface Database {
           campaign_lead_id: number | null;
           campaign_step: number | null;
           step_variant: number | null;
+          campaign_round: number;
+          template_id: number | null;
+          attempts: number;
           account_id: number | null;
           message_id: string | null;
           tracking_token: string | null;
@@ -702,6 +809,9 @@ export interface Database {
           campaign_lead_id?: number | null;
           campaign_step?: number | null;
           step_variant?: number | null;
+          campaign_round?: number;
+          template_id?: number | null;
+          attempts?: number;
           account_id?: number | null;
           message_id?: string | null;
           tracking_token?: string | null;
@@ -737,6 +847,9 @@ export interface Database {
           campaign_lead_id?: number | null;
           campaign_step?: number | null;
           step_variant?: number | null;
+          campaign_round?: number;
+          template_id?: number | null;
+          attempts?: number;
           account_id?: number | null;
           message_id?: string | null;
           tracking_token?: string | null;
@@ -771,6 +884,7 @@ export interface Database {
             referencedRelation: "users";
             referencedColumns: ["id"];
           },
+          Rel<"emails_template_id_fkey", "template_id", "email_templates">,
           {
             foreignKeyName: "emails_campaign_id_fkey";
             columns: ["campaign_id"];
@@ -844,9 +958,51 @@ export interface Database {
         ]
       >;
       email_blocklist: TableDef<BlocklistRow, "value">;
+      companies: TableDef<CompanyRow, "name">;
+      partnerships: TableDef<
+        PartnershipRow,
+        "project_id" | "company_id",
+        [
+          Rel<"partnerships_project_id_fkey", "project_id", "projects">,
+          Rel<"partnerships_company_id_fkey", "company_id", "companies">,
+        ]
+      >;
+      tasks: TableDef<
+        TaskRow,
+        "project_id" | "user_id" | "title" | "due_date",
+        [
+          Rel<"tasks_project_id_fkey", "project_id", "projects">,
+          Rel<"tasks_contact_id_fkey", "contact_id", "contacts">,
+          Rel<"tasks_user_id_fkey", "user_id", "users">,
+        ]
+      >;
+      notifications: TableDef<
+        NotificationRow,
+        "user_id" | "kind" | "title",
+        [Rel<"notifications_user_id_fkey", "user_id", "users">]
+      >;
+      cron_heartbeats: TableDef<CronHeartbeatRow, "name">;
+      audit_log: TableDef<
+        AuditLogRow,
+        "actor" | "action",
+        [Rel<"audit_log_project_id_fkey", "project_id", "projects">]
+      >;
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      merge_contacts: {
+        Args: { p_keep: number; p_remove: number[]; p_actor: string };
+        Returns: undefined;
+      };
+      merge_companies: {
+        Args: { p_keep: number; p_remove: number[] };
+        Returns: undefined;
+      };
+      rename_company: {
+        Args: { p_id: number; p_name: string };
+        Returns: undefined;
+      };
+    };
     Enums: {
       status: CommunicationStatus;
       tag: InterestTag;

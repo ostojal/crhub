@@ -137,7 +137,8 @@ export async function deleteCategory(value: string): Promise<ActionResult> {
   const { count } = await supabase
     .from("contacts")
     .select("id", { count: "exact", head: true })
-    .eq("category", value);
+    .eq("category", value)
+    .is("deleted_at", null);
 
   const { error } = await supabase
     .from("contact_categories")

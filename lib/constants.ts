@@ -100,12 +100,13 @@ export const CONTACT_TYPES = INTERACTION_TYPES.filter(
 export const NOT_NOTE_FILTER = `type.is.null,type.neq.${NOTE_TYPE}`;
 
 // Vrednosti Postgres enuma `public.status` — moraju se poklapati sa bazom
-// (db/follow-up.sql). Redosled vodi padajuće liste i redosled u analitici.
+// (db/follow-up.sql, db/2026-12-1-status.sql). Redosled vodi padajuće liste i redosled u analitici.
 export const COMMUNICATION_STATUSES = [
   "Nije kontaktiran",
   "Poslato",
   "Poslati follow up",
   "Poslat follow up",
+  "Neuspelo",
   "Dobijen odgovor",
   "Na čekanju",
   "Prihvaćeno",

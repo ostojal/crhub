@@ -6,7 +6,9 @@ import {
   MAX_SIGNATURE_CHARS,
   MAX_TOTAL_ATTACHMENT_BYTES,
 } from "@/lib/constants";
+import { findBlocked, type BlockedAddress } from "@/lib/campaigns/blocklist";
 import { checkProjectRole, checkRole, hasContactAccess } from "@/lib/dal";
+import { formatDateTime } from "@/lib/dates";
 import type { Database } from "@/lib/database.types";
 import { decryptSecret } from "@/lib/email/crypto";
 import { revokeRefreshToken } from "@/lib/email/google";
@@ -65,6 +67,8 @@ export type ComposeContext =
       sender: { full_name: string | null; email: string };
       signature: string | null;
       contact: ComposeContact;
+      // Adresa kontakta je na listi blokiranih (null = nije)
+      blocked: BlockedAddress | null;
       templates: { id: number; name: string; subject: string; body: string }[];
       ccOptions: { id: number; email: string; label: string | null }[];
       attachments: { id: number; name: string; size_bytes: number }[];
@@ -171,9 +175,11 @@ export async function getComposeContext(
   const lastScheduledAt = lastScheduled?.scheduled_at ?? null;
 
   if (!contactRes.data) return { ok: false, error: "Kontakt ne postoji." };
+  const blocked = await findBlocked(supabase, [contactRes.data.email]);
 
   return {
     ok: true,
+    blocked: [...blocked.values()][0] ?? null,
     gmail: !tokenRes.data
       ? "none"
       : tokenRes.data.status === "broken"
@@ -210,7 +216,47 @@ export type ComposeEmailInput = {
   scheduledAt?: string;
   // Mejl na koji je ovo odgovor (follow up u istoj niti)
   replyToEmailId?: number | null;
+  // Šablon od kog je mejl krenuo, za statistiku šablona
+  templateId?: number | null;
+  // Pošiljalac je video upozorenje da je adresa blokirana i ipak šalje
+  allowBlocked?: boolean;
 };
+
+// Uz grešku stiže i zašto je adresa blokirana, da kompozer traži potvrdu
+export type ComposeResult =
+  ActionResult | { ok: false; error: string; blocked: BlockedAddress };
+
+async function refuseBlocked(
+  supabase: Client,
+  toEmail: string,
+  allowBlocked: boolean | undefined,
+): Promise<Extract<ComposeResult, { blocked: BlockedAddress }> | null> {
+  if (allowBlocked === true) return null;
+  const blocked = [...(await findBlocked(supabase, [toEmail])).values()][0];
+  return blocked
+    ? {
+        ok: false,
+        error: `Adresa ${toEmail} je na listi blokiranih. Potvrdi da ipak šalješ.`,
+        blocked,
+      }
+    : null;
+}
+
+// Šablon sa drugog projekta (ili obrisan) se ne pamti
+async function resolveTemplate(
+  supabase: Client,
+  projectId: number,
+  templateId: unknown,
+): Promise<number | null> {
+  if (!isId(templateId)) return null;
+  const { data } = await supabase
+    .from("email_templates")
+    .select("id")
+    .eq("id", templateId)
+    .eq("project_id", projectId)
+    .maybeSingle();
+  return data?.id ?? null;
+}
 
 function isIdList(value: unknown, max: number): value is number[] {
   return (
@@ -351,7 +397,7 @@ async function parseEmailContent(
 
 export async function composeEmail(
   input: ComposeEmailInput,
-): Promise<ActionResult> {
+): Promise<ComposeResult> {
   const ctx = await checkProjectRole("admin", "editor", "user");
   if (!ctx.ok) return ctx;
   const { user: me, project } = ctx;
@@ -408,6 +454,12 @@ export async function composeEmail(
     return { ok: false, error: "Unesi email adresu primaoca." };
   }
 
+  const [refused, templateId] = await Promise.all([
+    refuseBlocked(supabase, toEmail, input.allowBlocked),
+    resolveTemplate(supabase, project.id, input.templateId),
+  ]);
+  if (refused) return refused;
+
   const { data: created, error } = await supabase
     .from("emails")
     .insert({
@@ -421,6 +473,7 @@ export async function composeEmail(
       body,
       attachment_ids: input.attachmentIds,
       reply_to_email_id: replyToEmailId,
+      template_id: templateId,
       status: "scheduled",
       ...(scheduledAt && { scheduled_at: scheduledAt }),
     })
@@ -445,7 +498,7 @@ export async function composeEmail(
     revalidateEmailPaths(input.contactId);
     return {
       ok: true,
-      message: `Mejl je zakazan za ${new Date(scheduledAt).toLocaleString("sr-RS")}.`,
+      message: `Mejl je zakazan za ${formatDateTime(scheduledAt)}.`,
     };
   }
 
@@ -462,6 +515,13 @@ export async function composeEmail(
   const result = await sendClaimedEmail(supabase, claimed);
   revalidateEmailPaths(input.contactId);
 
+  if (!result.ok && result.retryAt) {
+    // Nije propao: ostaje u redu i cron ga šalje sam
+    return {
+      ok: true,
+      message: `Mejl još nije otišao (${result.error}) Ostaje u redu, a sledeći pokušaj je ${formatDateTime(result.retryAt)}.`,
+    };
+  }
   if (!result.ok) return { ok: false, error: result.error };
 
   return { ok: true, message: "Mejl je poslat i evidentiran." };
@@ -567,7 +627,7 @@ export async function getEmailDetails(emailId: number): Promise<EmailDetails> {
 export async function updateScheduledEmail(
   emailId: number,
   input: Omit<ComposeEmailInput, "contactId">,
-): Promise<ActionResult> {
+): Promise<ComposeResult> {
   const ctx = await checkProjectRole("admin", "editor", "user");
   if (!ctx.ok) return ctx;
   const { user: me, project } = ctx;
@@ -578,7 +638,7 @@ export async function updateScheduledEmail(
 
   const { data: existing } = await supabase
     .from("emails")
-    .select("id, user_id, contact_id, status, reply_to_email_id")
+    .select("id, user_id, contact_id, status, reply_to_email_id, to_email")
     .eq("id", emailId)
     .eq("project_id", project.id)
     .maybeSingle();
@@ -597,6 +657,12 @@ export async function updateScheduledEmail(
   const parsed = await parseEmailContent(supabase, project.id, input);
   if (!parsed.ok) return parsed;
 
+  const [refused, templateId] = await Promise.all([
+    refuseBlocked(supabase, parsed.to ?? existing.to_email, input.allowBlocked),
+    resolveTemplate(supabase, project.id, input.templateId),
+  ]);
+  if (refused) return refused;
+
   const { error } = await supabase
     .from("emails")
     .update({
@@ -607,7 +673,13 @@ export async function updateScheduledEmail(
       bcc: parsed.bcc,
       attachment_ids: input.attachmentIds,
       ...(parsed.to && { to_email: parsed.to }),
-      ...(parsed.scheduledAt && { scheduled_at: parsed.scheduledAt }),
+      ...(templateId && { template_id: templateId }),
+      ...(parsed.scheduledAt && {
+        scheduled_at: parsed.scheduledAt,
+        // Nov termin kreće od početka i sa pokušajima
+        attempts: 0,
+        error: null,
+      }),
     })
     .eq("id", emailId)
     .eq("status", "scheduled");

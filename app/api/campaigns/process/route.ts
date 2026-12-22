@@ -1,6 +1,7 @@
 import { processCampaigns } from "@/lib/campaigns/engine";
 import { syncInboxes, syncPersonalReplies } from "@/lib/campaigns/inbox-sync";
 import { isCronAuthorized } from "@/lib/cron-auth";
+import { recordHeartbeat } from "@/lib/cron-heartbeat";
 import { revalidatePath } from "next/cache";
 import type { NextRequest } from "next/server";
 
@@ -20,9 +21,38 @@ export async function POST(request: NextRequest) {
 
   const started = Date.now();
 
-  const sending = await processCampaigns(started + SEND_BUDGET_MS);
-  const inbox = await syncInboxes(started + TOTAL_BUDGET_MS);
-  const personal = await syncPersonalReplies(started + TOTAL_BUDGET_MS);
+  // Greška u jednom delu ne sme da zaustavi ostale
+  const errors: string[] = [];
+  const run = async <T>(name: string, job: Promise<T>, empty: T) => {
+    try {
+      return await job;
+    } catch (error) {
+      console.error(`[cron] ${name}:`, error);
+      errors.push(
+        `${name}: ${error instanceof Error ? error.message : "greška"}`,
+      );
+      return empty;
+    }
+  };
+
+  const sending = await run(
+    "slanje",
+    processCampaigns(started + SEND_BUDGET_MS),
+    { campaigns: 0, sent: 0, failed: 0, completed: 0 },
+  );
+  const inbox = await run("inbox", syncInboxes(started + TOTAL_BUDGET_MS), {
+    accounts: 0,
+    replies: 0,
+    bounces: 0,
+    errors: 0,
+  });
+  const personal = await run(
+    "lični odgovori",
+    syncPersonalReplies(started + TOTAL_BUDGET_MS),
+    { checked: 0, replies: 0 },
+  );
+  if ("error" in sending && sending.error) errors.push(sending.error);
+  await recordHeartbeat("campaigns", errors.join("; ") || null);
 
   if (
     sending.sent +

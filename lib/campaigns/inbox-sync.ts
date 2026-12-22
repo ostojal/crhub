@@ -16,6 +16,8 @@ import {
   parseAddressHeader,
 } from "@/lib/email/gmail-read";
 import { sanitizeEmailHtml } from "@/lib/email/sanitize";
+import { markContactFailed } from "@/lib/email/status";
+import { notify } from "@/lib/notifications";
 import {
   describeImapError,
   isImapAuthError,
@@ -38,6 +40,8 @@ import {
 } from "./accounts";
 import { addToBlocklist } from "./blocklist";
 import {
+  bounceSeverity,
+  type BounceSeverity,
   bouncedMessageIds,
   bouncedRecipients,
   emailsInText,
@@ -54,7 +58,8 @@ const SYNC_INTERVAL_MINUTES = 5;
 const LOOKBACK_DAYS = 90;
 // Prvo čitanje novog naloga ne ide dalje od ovoga
 const FIRST_SYNC_DAYS = 3;
-const GMAIL_MAX_PER_SYNC = 100;
+// Posle dužeg prekida se ne ide dalje od ovoga
+const MAX_CATCH_UP_DAYS = 30;
 
 export type SyncResult = {
   accounts: number;
@@ -151,7 +156,13 @@ function looksRelevant(
   return !!info.fromEmail && index.byRecipient.has(info.fromEmail);
 }
 
-type Match = { email: SentEmail; kind: InboxKind; bouncedAddress?: string };
+type Match = {
+  email: SentEmail;
+  kind: InboxKind;
+  bouncedAddress?: string;
+  // Samo za kind === "bounce"
+  severity?: BounceSeverity;
+};
 
 export function matchMessage(
   index: SentIndex,
@@ -168,13 +179,19 @@ export function matchMessage(
   };
 
   if (isBounce(signals)) {
+    const severity = bounceSeverity(signals);
     const byId = index.byIds([
       ...bouncedMessageIds(message.text),
       ...message.references,
       message.inReplyTo,
     ]);
     if (byId)
-      return { email: byId, kind: "bounce", bouncedAddress: byId.to_email };
+      return {
+        email: byId,
+        kind: "bounce",
+        bouncedAddress: byId.to_email,
+        severity,
+      };
 
     const candidates = [
       ...bouncedRecipients(signals),
@@ -183,7 +200,12 @@ export function matchMessage(
     for (const address of candidates) {
       const match = index.byRecipient.get(address);
       if (match)
-        return { email: match, kind: "bounce", bouncedAddress: address };
+        return {
+          email: match,
+          kind: "bounce",
+          bouncedAddress: address,
+          severity,
+        };
     }
     return null;
   }
@@ -225,37 +247,55 @@ export async function recordInbound(
   match: Match,
 ): Promise<boolean> {
   const email = match.email;
+  // "Isporuka kasni": server još pokušava, mejl najčešće ipak stigne. Vidi se
+  // u Inboxu kao automatska poruka, ali ne menja ništa — ako na kraju propadne,
+  // stiže posebno obaveštenje o tome.
+  const delayed = match.kind === "bounce" && match.severity === "delayed";
+  const kind: InboxKind = delayed ? "auto_reply" : match.kind;
 
-  const { error } = await supabase.from("inbox_messages").insert({
-    account_id: owner.accountId,
-    user_id: owner.userId,
-    project_id: email.project_id,
-    campaign_id: email.campaign_id,
-    campaign_lead_id: email.campaign_lead_id,
-    contact_id: email.contact_id,
-    email_id: email.id,
-    provider_id: message.providerId,
-    gmail_thread_id: message.gmailThreadId,
-    message_id: message.messageId,
-    in_reply_to: message.inReplyTo,
-    from_email: message.fromEmail,
-    from_name: message.fromName,
-    to_email: message.toEmail,
-    subject: message.subject?.slice(0, 500) ?? null,
-    snippet: message.snippet,
-    body_text: message.text,
-    body_html: message.html ? sanitizeEmailHtml(message.html) : null,
-    kind: match.kind,
-    label: match.kind === "auto_reply" ? "out_of_office" : null,
-    received_at: message.date.toISOString(),
-  });
+  const { data: inserted, error } = await supabase
+    .from("inbox_messages")
+    .insert({
+      account_id: owner.accountId,
+      user_id: owner.userId,
+      project_id: email.project_id,
+      campaign_id: email.campaign_id,
+      campaign_lead_id: email.campaign_lead_id,
+      contact_id: email.contact_id,
+      email_id: email.id,
+      provider_id: message.providerId,
+      gmail_thread_id: message.gmailThreadId,
+      message_id: message.messageId,
+      in_reply_to: message.inReplyTo,
+      from_email: message.fromEmail,
+      from_name: message.fromName,
+      to_email: message.toEmail,
+      subject: message.subject?.slice(0, 500) ?? null,
+      snippet: message.snippet,
+      body_text: message.text,
+      body_html: message.html ? sanitizeEmailHtml(message.html) : null,
+      kind,
+      label: match.kind === "auto_reply" ? "out_of_office" : null,
+      received_at: message.date.toISOString(),
+    })
+    .select("id")
+    .single();
 
-  if (error) {
-    if (error.code !== "23505") {
-      console.error(`[inbox] Upis poruke nije uspeo: ${error.message}`);
+  if (error || !inserted) {
+    // 23505: poruka je već upisana u prethodnom krugu
+    if (error?.code === "23505") return false;
+    // 22xxx/23xxx: sadržaj ove poruke baza ne prihvata, pa ne bi prošla ni u
+    // sledećem krugu — preskače se da ne zaustavi celo sanduče
+    if (/^2[23]/.test(error?.code ?? "")) {
+      console.error(`[inbox] Poruka je preskočena: ${error?.message}`);
+      return false;
     }
-    return false;
+    // Baza ne radi: krug se prekida, pa poruka stiže u sledećem — nastavak bi
+    // je preskočio zauvek
+    throw new Error(`Upis poruke nije uspeo: ${error?.message ?? ""}`);
   }
+
+  if (delayed) return true;
 
   const now = new Date().toISOString();
 
@@ -271,9 +311,26 @@ export async function recordInbound(
         .eq("id", email.campaign_lead_id)
         .in("status", ["active", "paused", "completed"]);
     }
-    if (match.bouncedAddress) {
+    // Trajno se blokira samo adresa koja ne postoji. Puno sanduče ili filter
+    // za spam znači da ovaj mejl nije stigao, ne da adresa ne valja.
+    if (match.bouncedAddress && match.severity === "hard") {
       await addToBlocklist(supabase, match.bouncedAddress, "bounce");
     }
+    if (email.contact_id) {
+      await markContactFailed(
+        supabase,
+        email.project_id,
+        email.contact_id,
+        owner.actor,
+      );
+    }
+    await notify(supabase, [email.user_id], {
+      kind: "bounce",
+      title: `Mejl nije isporučen: ${match.bouncedAddress ?? email.to_email}`,
+      body: email.subject,
+      href: `/inbox?m=${inserted.id}`,
+      dedupeKey: `inbox:${inserted.id}`,
+    });
     return true;
   }
 
@@ -332,7 +389,37 @@ export async function recordInbound(
     });
   }
 
+  if (match.kind === "reply") {
+    await notify(supabase, await replyWatchers(supabase, email), {
+      kind: "reply",
+      title: `Odgovor: ${message.fromName || message.fromEmail}`,
+      body: message.snippet ?? message.subject,
+      href: `/inbox?m=${inserted.id}`,
+      dedupeKey: `inbox:${inserted.id}`,
+    });
+  }
+
   return true;
+}
+
+// Ko treba da sazna za odgovor: pošiljalac (kod kampanje njen vlasnik) i
+// ljudi kojima je kontakt dodeljen
+async function replyWatchers(
+  supabase: Client,
+  email: SentEmail,
+): Promise<number[]> {
+  const ids = [email.user_id];
+  if (email.contact_id) {
+    const { data } = await supabase
+      .from("assignments")
+      .select("user_id")
+      .eq("project_id", email.project_id)
+      .eq("contact_id", email.contact_id);
+    for (const row of data ?? []) {
+      if (row.user_id !== null) ids.push(row.user_id);
+    }
+  }
+  return ids;
 }
 
 function inboundToRecord(message: InboundMessage) {
@@ -352,40 +439,57 @@ function inboundToRecord(message: InboundMessage) {
   };
 }
 
+// Poruka obrisana između spiska i čitanja nije razlog da sinhronizacija stane
+function skipMissing(error: unknown): null {
+  if (error instanceof GmailApiError && error.status === 404) return null;
+  throw error;
+}
+
+type HandleMessage = (message: InboundMessage) => Promise<void>;
+
+// Vraća trenutak do kog je sanduče sigurno pročitano. Ako ponestane vremena
+// (veliki zaostatak posle prekida), to je vreme poslednje obrađene poruke, pa
+// sledeći krug nastavlja odatle.
 async function syncGmailAccount(
   account: EmailAccountRow,
   index: SentIndex,
   since: Date,
-): Promise<InboundMessage[]> {
+  deadline: number,
+  handle: HandleMessage,
+): Promise<Date> {
+  const startedAt = new Date();
   const token = await gmailAccessToken(account);
-  const listed = await listRecentMessages(token, since, GMAIL_MAX_PER_SYNC);
+  // Od najstarije ka najnovijoj
+  const listed = await listRecentMessages(token, since);
 
-  const messages: InboundMessage[] = [];
+  let readUpTo = since;
   for (const item of listed) {
-    let relevant = index.byThread.has(item.threadId);
-    if (!relevant) {
-      const meta = await getMessageMeta(token, item.id);
-      const from = parseAddressHeader(meta.headers.get("from"));
-      relevant = looksRelevant(index, {
-        fromEmail: from.email,
-        inReplyTo: splitMessageIds(meta.headers.get("in-reply-to"))[0] ?? null,
-        references: splitMessageIds(meta.headers.get("references")),
-      });
-    }
-    if (!relevant) continue;
+    if (Date.now() > deadline) return readUpTo;
 
-    const full = await getFullMessage(token, item.id);
-    if (full) messages.push(full);
+    const meta = await getMessageMeta(token, item.id).catch(skipMissing);
+    if (!meta) continue;
+    const from = parseAddressHeader(meta.headers.get("from"));
+    const relevant = looksRelevant(index, {
+      fromEmail: from.email,
+      threadId: item.threadId,
+      inReplyTo: splitMessageIds(meta.headers.get("in-reply-to"))[0] ?? null,
+      references: splitMessageIds(meta.headers.get("references")),
+    });
+    if (relevant) {
+      const full = await getFullMessage(token, item.id).catch(skipMissing);
+      if (full) await handle({ ...full, date: meta.date });
+    }
+    if (meta.date > readUpTo) readUpTo = meta.date;
   }
-  return messages;
+  return startedAt;
 }
 
 async function syncAccount(
   supabase: Client,
   account: EmailAccountRow,
   result: SyncResult,
+  deadline: number,
 ): Promise<void> {
-  const index = await loadSentIndex(supabase, account.id);
   const now = new Date();
   const firstSince = new Date(
     Math.max(
@@ -394,20 +498,62 @@ async function syncAccount(
     ),
   );
 
+  // last_synced_at je vreme POKUŠAJA (određuje kad je nalog sledeći na redu),
+  // a last_sync_ok_at dokle je stvarno pročitano. Dok Gmail ne radi, drugo
+  // stoji, pa se posle prekida — koliko god trajao — čita od tačke gde se
+  // stalo i nijedan odgovor se ne gubi.
   const patch: Database["public"]["Tables"]["email_accounts"]["Update"] = {
     last_synced_at: now.toISOString(),
     last_sync_error: null,
   };
 
   try {
-    let messages: InboundMessage[] = [];
+    const index = await loadSentIndex(supabase, account.id);
+
+    const handle: HandleMessage = async (message) => {
+      const match = matchMessage(index, message, account.email);
+      if (!match) return;
+
+      const recorded = await recordInbound(
+        supabase,
+        { accountId: account.id, userId: null, actor: account.email },
+        inboundToRecord(message),
+        match,
+      );
+      if (!recorded) return;
+      if (match.kind === "bounce") result.bounces += 1;
+      else result.replies += 1;
+    };
 
     if (account.provider === "gmail") {
+      let readUpTo = now;
       if (!index.empty) {
-        const since = account.last_synced_at
-          ? new Date(new Date(account.last_synced_at).getTime() - 15 * 60_000)
-          : firstSince;
-        messages = await syncGmailAccount(account, index, since);
+        const lastOk = account.last_sync_ok_at
+          ? new Date(account.last_sync_ok_at).getTime()
+          : null;
+        const since =
+          lastOk === null
+            ? firstSince
+            : new Date(
+                Math.max(
+                  lastOk - 15 * 60_000,
+                  now.getTime() - MAX_CATCH_UP_DAYS * 86_400_000,
+                ),
+              );
+        readUpTo = await syncGmailAccount(
+          account,
+          index,
+          since,
+          deadline,
+          handle,
+        );
+      }
+      // Preklapanje od 15 minuta ne sme da vrati tačku unazad
+      if (
+        !account.last_sync_ok_at ||
+        readUpTo > new Date(account.last_sync_ok_at)
+      ) {
+        patch.last_sync_ok_at = readUpTo.toISOString();
       }
     } else {
       const config = imapConfig(account);
@@ -422,30 +568,19 @@ async function syncAccount(
         firstSince,
         (info: ImapHeaderInfo) => !index.empty && looksRelevant(index, info),
       );
-      messages = synced.messages;
+      for (const message of synced.messages) await handle(message);
+
+      // Pozicija se pomera tek kad je sve upisano; pri grešci se isti deo
+      // čita ponovo
       patch.imap_uidvalidity = synced.state.uidValidity;
       patch.imap_last_uid = synced.state.lastUid;
-    }
-
-    for (const message of messages) {
-      const match = matchMessage(index, message, account.email);
-      if (!match) continue;
-
-      const recorded = await recordInbound(
-        supabase,
-        { accountId: account.id, userId: null, actor: account.email },
-        inboundToRecord(message),
-        match,
-      );
-      if (!recorded) continue;
-      if (match.kind === "bounce") result.bounces += 1;
-      else result.replies += 1;
+      patch.last_sync_ok_at = now.toISOString();
     }
   } catch (error) {
     result.errors += 1;
     const isAuth =
       (error instanceof GoogleAuthError && error.code === "invalid_grant") ||
-      (error instanceof GmailApiError && error.status === 401);
+      (error instanceof GmailApiError && error.kind === "auth");
 
     if (isAuth) {
       await markAccountBroken(
@@ -462,9 +597,6 @@ async function syncAccount(
           ? error.message
           : "Čitanje sandučeta nije uspelo."
     ).slice(0, 500);
-    // Pri grešci se ne pomera ni IMAP pozicija
-    delete patch.imap_uidvalidity;
-    delete patch.imap_last_uid;
   }
 
   await supabase.from("email_accounts").update(patch).eq("id", account.id);
@@ -493,7 +625,7 @@ export async function syncInboxes(deadline: number): Promise<SyncResult> {
     if (Date.now() > deadline) break;
 
     result.accounts += 1;
-    await syncAccount(supabase, account, result);
+    await syncAccount(supabase, account, result, deadline);
   }
 
   return result;
@@ -621,6 +753,11 @@ export async function syncPersonalReplies(
           email,
           kind,
           bouncedAddress: kind === "bounce" ? email.to_email : undefined,
+          // Lični Gmail daje samo zaglavlja i kratak isečak teksta
+          severity:
+            kind === "bounce"
+              ? bounceSeverity({ ...signals, text: meta.snippet })
+              : undefined,
         },
       );
       if (recorded && kind === "reply") outcome.replies += 1;

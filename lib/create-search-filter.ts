@@ -1,5 +1,8 @@
+import { COMMUNICATION_STATUSES } from "@/lib/constants";
+import type { CommunicationStatus } from "@/lib/database.types";
 import {
   diacriticPattern,
+  foldDiacritics,
   phoneDigitsPattern,
   searchWords,
 } from "@/lib/search-text";
@@ -39,6 +42,56 @@ type SearchFilter = {
   type: "or" | "and";
   filters: (ColumnFilter | SearchFilter)[];
 };
+
+// Uslov po statusu. Status je u drugoj tabeli i važi po projektu, pa stranica
+// mora sama da doda ugnežđen upit `alias:contact_status(id)` sa ovim statusima;
+// filter samo pita da li je taj upit vratio red.
+export type StatusCondition = {
+  alias: string;
+  statuses: CommunicationStatus[];
+};
+
+const ALWAYS: ColumnFilter = {
+  kind: "binary",
+  column: "id",
+  operator: "gt",
+  value: 0,
+};
+const NEVER: ColumnFilter = {
+  kind: "binary",
+  column: "id",
+  operator: "lt",
+  value: 0,
+};
+
+function statusFilter(
+  value: string,
+  negate: boolean,
+  conditions: StatusCondition[],
+): ColumnFilter {
+  const needle = foldDiacritics(value.trim());
+  const wanted = COMMUNICATION_STATUSES.filter(
+    (status) => foldDiacritics(status).includes(needle) !== negate,
+  );
+  if (wanted.length === 0) return NEVER;
+  if (wanted.length === COMMUNICATION_STATUSES.length) return ALWAYS;
+
+  // Kontakt bez ijednog reda je "Nije kontaktiran", pa se tada traži
+  // odsustvo svih ostalih statusa
+  const includesDefault = wanted.includes("Nije kontaktiran");
+  const alias = `ss${conditions.length}`;
+  conditions.push({
+    alias,
+    statuses: includesDefault
+      ? COMMUNICATION_STATUSES.filter((status) => !wanted.includes(status))
+      : wanted,
+  });
+  return {
+    kind: "unary",
+    column: alias,
+    operator: includesDefault ? "is-null" : "is-not-null",
+  };
+}
 
 function formatPostgrestValue(value: unknown) {
   if (typeof value === "string") {
@@ -106,7 +159,7 @@ function present(column: string): ColumnFilter {
  * - `grad` -> `city`
  * - `email` -> `email`
  * - `telefon` -> `phone` or `mobile_phone`
- * - `status` -> `contact_status.communication_status`
+ * - `status` -> status komunikacije na aktivnom projektu
  *
  * Unary keywords:
  * - Phone present: `imabroj`, `imatelefon`, `imafon`, `fon`, `broj`, `telefon`
@@ -126,6 +179,8 @@ function present(column: string): ColumnFilter {
  */
 export function createSearchFilter(
   searchTerm?: string | null,
+  // Bez ovoga se uslovi po statusu zanemaruju (brza pretraga)
+  statusConditions?: StatusCondition[],
 ): SearchFilter | null {
   searchTerm = searchTerm?.trim();
   if (!searchTerm) {
@@ -227,12 +282,9 @@ export function createSearchFilter(
               };
 
             case "status":
-              return {
-                kind: "binary",
-                column: "contact_status.communication_status",
-                operator,
-                value: `%${escapedValue}%`,
-              };
+              return statusConditions
+                ? statusFilter(value, reverseQuery, statusConditions)
+                : null;
 
             default:
               return null;

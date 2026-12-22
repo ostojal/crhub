@@ -1,15 +1,22 @@
 import "server-only";
 
+import { logAudit } from "@/lib/audit";
+import { findBlocked } from "@/lib/campaigns/blocklist";
 import { ATTACHMENTS_BUCKET } from "@/lib/constants";
 import type { Database } from "@/lib/database.types";
+import { isoDay } from "@/lib/dates";
+import { notify } from "@/lib/notifications";
+import { chunks } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret } from "./crypto";
 import {
   getThreadHeaders,
+  failedBeforeRequest,
   GoogleAuthError,
   mintAccessToken,
   sendGmailMessage,
+  type GmailSendResult,
 } from "./google";
 import {
   extractInlineImages,
@@ -20,7 +27,12 @@ import {
 import { buildMimeMessage, type MimeAttachment } from "./mime";
 import { applyPlaceholders } from "./placeholders";
 import { sanitizeEmailHtml } from "./sanitize";
-import { advanceStatusForEmail } from "./status";
+import { UNKNOWN_OUTCOME } from "./smtp";
+import {
+  advanceStatusForEmail,
+  markContactFailed,
+  revertStatusAfterCancel,
+} from "./status";
 import { restoreInlineImages } from "./stored-images";
 
 type Client = SupabaseClient<Database>;
@@ -36,6 +48,8 @@ const STUCK_MINUTES = 10;
 const BATCH_SIZE = 10;
 
 const MAX_ERROR_LENGTH = 500;
+// Duga lista kontakata ne staje u adresu jednog upita
+const CONTACTS_PER_QUERY = 200;
 
 // Po ovome se kontaktiranje koje je upisala aplikacija razlikuje od ručnog
 const SENT_NOTE_PREFIX = "Poslat mejl:";
@@ -58,17 +72,117 @@ export async function claimEmail(
   return data ?? null;
 }
 
+export type SendResult =
+  | { ok: true }
+  | {
+      ok: false;
+      error: string;
+      // Mejl nije propao, nego je vraćen u red i ide sam u ovo vreme
+      retryAt?: string;
+    };
+
 async function markFailed(
   supabase: Client,
-  emailId: number,
+  email: Pick<EmailRow, "id" | "project_id" | "contact_id">,
   error: string,
 ): Promise<{ ok: false; error: string }> {
   await supabase
     .from("emails")
     .update({ status: "failed", error: error.slice(0, MAX_ERROR_LENGTH) })
-    .eq("id", emailId);
+    .eq("id", email.id);
+
+  if (email.contact_id) {
+    await markContactFailed(
+      supabase,
+      email.project_id,
+      email.contact_id,
+      "sistem",
+    );
+  }
 
   return { ok: false, error };
+}
+
+// Koliko se čeka pre sledećeg pokušaja (minuti). Ograničenje slanja kod
+// Gmail-a ume da traje satima, a obična greška servera par minuta.
+const RETRY_MINUTES = {
+  rate: [15, 30, 60, 120, 240, 480, 720],
+  temporary: [2, 5, 15, 30, 60, 120],
+} as const;
+
+// Privremena smetnja (Gmail ne radi ili ima previše zahteva): mejl se vraća
+// u red i cron ga šalje ponovo. Tek kad svi pokušaji propadnu, dobija
+// status "Neuspelo".
+async function postpone(
+  supabase: Client,
+  email: EmailRow,
+  kind: keyof typeof RETRY_MINUTES,
+  error: string,
+  retryAt: string | null = null,
+): Promise<SendResult> {
+  const delays = RETRY_MINUTES[kind];
+  if (email.attempts >= delays.length) {
+    return markFailed(supabase, email, error);
+  }
+
+  const at = new Date(
+    Math.max(
+      Date.now() + delays[email.attempts] * 60_000,
+      retryAt ? new Date(retryAt).getTime() + 60_000 : 0,
+    ),
+  ).toISOString();
+
+  const { error: updateError } = await supabase
+    .from("emails")
+    .update({
+      status: "scheduled",
+      claimed_at: null,
+      scheduled_at: at,
+      attempts: email.attempts + 1,
+      error: `Pokušaj ${email.attempts + 1} nije uspeo: ${error}`.slice(
+        0,
+        MAX_ERROR_LENGTH,
+      ),
+    })
+    .eq("id", email.id);
+  if (updateError) return markFailed(supabase, email, error);
+
+  if (kind === "rate") {
+    // Ograničenje važi za ceo nalog, pa čekaju i ostali mejlovi istog
+    // pošiljaoca — uzaludni pokušaji bi ga samo produžili
+    await supabase
+      .from("emails")
+      .update({ scheduled_at: at })
+      .eq("user_id", email.user_id)
+      .eq("status", "scheduled")
+      .is("campaign_id", null)
+      .lt("scheduled_at", at);
+  }
+
+  return { ok: false, error, retryAt: at };
+}
+
+async function markGmailBroken(
+  supabase: Client,
+  tokenId: number,
+  userId: number,
+): Promise<void> {
+  const { data } = await supabase
+    .from("google_tokens")
+    .update({ status: "broken", updated_at: new Date().toISOString() })
+    .eq("id", tokenId)
+    .neq("status", "broken")
+    .select("google_email")
+    .maybeSingle();
+  if (!data) return;
+
+  await notify(supabase, [userId], {
+    kind: "gmail",
+    title: "Veza sa tvojim Gmail nalogom je prekinuta",
+    body: `Mejlovi sa ${data.google_email} ne odlaze dok ga ponovo ne povežeš na strani Mejlovi.`,
+    href: "/mejlovi",
+    dedupeKey: `gmail:${tokenId}:${isoDay()}`,
+  });
 }
 
 async function loadAttachments(
@@ -232,23 +346,21 @@ async function logSentEmail(
 
 // Šalje red koji je već preuzet (status='sending'). Isti put koriste i
 // trenutno slanje iz kompozera i cron za zakazane mejlove.
-// Nikad ne baca: neočekivana greška (npr. mreža) bi inače ostavila red
-// zaglavljen u "sending" do sledećeg čišćenja.
+// Nikad ne baca: neočekivana greška bi inače ostavila red zaglavljen u
+// "sending" do sledećeg čišćenja.
 export async function sendClaimedEmail(
   supabase: Client,
   email: EmailRow,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<SendResult> {
   try {
     return await send(supabase, email);
-  } catch {
-    return markFailed(supabase, email.id, "Neočekivana greška pri slanju.");
+  } catch (error) {
+    console.error(`[emails] Slanje mejla ${email.id} nije uspelo:`, error);
+    return markFailed(supabase, email, "Neočekivana greška pri slanju.");
   }
 }
 
-async function send(
-  supabase: Client,
-  email: EmailRow,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+async function send(supabase: Client, email: EmailRow): Promise<SendResult> {
   const [{ data: token }, { data: sender }] = await Promise.all([
     supabase
       .from("google_tokens")
@@ -263,12 +375,12 @@ async function send(
   ]);
 
   if (!token) {
-    return markFailed(supabase, email.id, "Gmail nalog nije povezan.");
+    return markFailed(supabase, email, "Gmail nalog nije povezan.");
   }
   if (token.status === "broken") {
     return markFailed(
       supabase,
-      email.id,
+      email,
       "Gmail veza je prekinuta — poveži nalog ponovo na stranici Mejlovi.",
     );
   }
@@ -278,19 +390,22 @@ async function send(
     accessToken = await mintAccessToken(decryptSecret(token.refresh_token_enc));
   } catch (error) {
     if (error instanceof GoogleAuthError && error.code === "invalid_grant") {
-      await supabase
-        .from("google_tokens")
-        .update({ status: "broken", updated_at: new Date().toISOString() })
-        .eq("id", token.id);
-
+      await markGmailBroken(supabase, token.id, email.user_id);
       return markFailed(
         supabase,
-        email.id,
+        email,
         "Gmail veza je istekla — poveži nalog ponovo na stranici Mejlovi.",
       );
     }
 
-    return markFailed(supabase, email.id, "Neuspešna prijava na Gmail.");
+    // Google trenutno ne odgovara; ništa još nije poslato, pa je ponovni
+    // pokušaj bezbedan
+    return postpone(
+      supabase,
+      email,
+      "temporary",
+      "Prijava na Gmail trenutno ne radi.",
+    );
   }
 
   const senderData = {
@@ -302,6 +417,8 @@ async function send(
   // koji korisnik nije pregledao), zamenjuje se pre slanja
   let subject = email.subject;
   let body = await restoreInlineImages(supabase, email.body);
+  // Posle slanja se čuva tekst kakav je otišao (slike ostaju kao linkovi)
+  let savedBody = email.body;
 
   if (email.contact_id) {
     const { data: contact } = await supabase
@@ -315,12 +432,13 @@ async function send(
     if (contact) {
       subject = applyPlaceholders(subject, contact, senderData);
       body = applyPlaceholders(body, contact, senderData);
+      savedBody = applyPlaceholders(savedBody, contact, senderData);
     }
   }
 
   const attachments = await loadAttachments(supabase, email.attachment_ids);
   if (!attachments.ok) {
-    return markFailed(supabase, email.id, attachments.error);
+    return markFailed(supabase, email, attachments.error);
   }
 
   const thread = email.reply_to_email_id
@@ -349,25 +467,67 @@ async function send(
     attachments: attachments.attachments,
   });
 
-  const result = await sendGmailMessage(
-    accessToken,
-    mime,
-    thread?.threadId ?? null,
-  );
-  if (!result.ok) {
-    return markFailed(supabase, email.id, result.error);
+  let result: GmailSendResult;
+  try {
+    result = await sendGmailMessage(
+      accessToken,
+      mime,
+      thread?.threadId ?? null,
+    );
+  } catch (error) {
+    if (failedBeforeRequest(error)) {
+      return postpone(
+        supabase,
+        email,
+        "temporary",
+        "Gmail trenutno ne odgovara.",
+      );
+    }
+    // Veza je pukla posle kretanja zahteva: mejl je možda i otišao, pa bi
+    // automatski ponovni pokušaj mogao da ga pošalje dvaput
+    return markFailed(supabase, email, UNKNOWN_OUTCOME);
   }
 
-  await supabase
+  if (!result.ok) {
+    if (result.kind === "rate" || result.kind === "temporary") {
+      return postpone(
+        supabase,
+        email,
+        result.kind,
+        result.kind === "rate"
+          ? `Gmail trenutno ograničava slanje (${result.error})`
+          : `Gmail trenutno ne radi (${result.error})`,
+        result.retryAt,
+      );
+    }
+    if (result.kind === "auth") {
+      await markGmailBroken(supabase, token.id, email.user_id);
+      return markFailed(
+        supabase,
+        email,
+        `Gmail je odbio pristup — poveži nalog ponovo na stranici Mejlovi. (${result.error})`,
+      );
+    }
+    return markFailed(supabase, email, result.error);
+  }
+
+  const sentPatch = {
+    status: "sent" as const,
+    sent_at: new Date().toISOString(),
+    subject,
+    body: savedBody,
+    gmail_message_id: result.messageId,
+    gmail_thread_id: result.threadId,
+    error: null,
+  };
+  const { error: saveError } = await supabase
     .from("emails")
-    .update({
-      status: "sent",
-      sent_at: new Date().toISOString(),
-      gmail_message_id: result.messageId,
-      gmail_thread_id: result.threadId,
-      error: null,
-    })
+    .update(sentPatch)
     .eq("id", email.id);
+  if (saveError) {
+    // Mejl je otišao; bez ovog upisa bi kasnije bio proglašen neuspelim
+    await supabase.from("emails").update(sentPatch).eq("id", email.id);
+  }
 
   await logSentEmail(supabase, email, subject, senderData.email);
 
@@ -378,29 +538,200 @@ export type ProcessResult = {
   sent: number;
   failed: number;
   skipped: number;
+  // Vraćeni u red zbog privremene smetnje kod Gmail-a
+  postponed: number;
+  // Zaustavljeni jer je pošiljaocu ukinut pristup ili je kontakt obrisan
+  cancelled: number;
   swept: number;
   // Popunjeno samo kad ni upit ne prođe (npr. tabele još nisu napravljene);
   // vidi se u net._http_response, pa se cron ne pravi da radi kad ne radi
   error?: string;
 };
 
-// Ulazna tačka za cron: pokupi dospele zakazane mejlove i pošalji ih
-export async function processDueEmails(): Promise<ProcessResult> {
-  const supabase = createClient();
+// Zašto zakazan mejl više ne sme da ode. Od zakazivanja može da prođe mesec
+// dana, pa se pristup proverava ponovo, u trenutku slanja.
+async function cancelReason(
+  supabase: Client,
+  email: EmailRow,
+): Promise<string | null> {
+  const [{ data: sender }, { data: contact }, { data: assignment }] =
+    await Promise.all([
+      supabase
+        .from("users")
+        .select("role")
+        .eq("id", email.user_id)
+        .maybeSingle(),
+      email.contact_id
+        ? supabase
+            .from("contacts")
+            .select("deleted_at")
+            .eq("id", email.contact_id)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+      email.contact_id
+        ? supabase
+            .from("assignments")
+            .select("id")
+            .eq("project_id", email.project_id)
+            .eq("contact_id", email.contact_id)
+            .eq("user_id", email.user_id)
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
 
+  if (!sender?.role) return "Pošiljaocu je ukinut pristup aplikaciji.";
+  if (contact?.deleted_at) return "Kontakt je u međuvremenu obrisan.";
+  // Admin i urednik rade sa svim kontaktima (isto kao hasContactAccess)
+  if (sender.role === "user" && email.contact_id && !assignment) {
+    return "Pošiljaocu je ukinut pristup ovom kontaktu.";
+  }
+  return null;
+}
+
+async function cancelClaimed(
+  supabase: Client,
+  email: EmailRow,
+  reason: string,
+): Promise<void> {
+  await supabase
+    .from("emails")
+    .update({ status: "cancelled", error: reason })
+    .eq("id", email.id);
+  if (email.contact_id) {
+    await revertStatusAfterCancel(
+      supabase,
+      email.project_id,
+      email.contact_id,
+      "sistem",
+    );
+  }
+  await logAudit(supabase, {
+    action: "email.cancelled",
+    actor: "sistem",
+    projectId: email.project_id,
+    contactId: email.contact_id,
+    subject: email.subject,
+    details: { reason, to: email.to_email },
+  });
+}
+
+// Otkazuje sve što je korisnik zakazao — zove se čim mu se ukine pristup, da
+// se zakazani mejlovi ne probude ako mu se pristup kasnije vrati
+export async function cancelScheduledForUser(
+  supabase: Client,
+  userId: number,
+  reason: string,
+  actor = "sistem",
+): Promise<number> {
+  return cancelScheduledEmails(supabase, { userId }, reason, actor);
+}
+
+// Otkazuje zakazane mejlove koji odgovaraju svim zadatim uslovima
+export async function cancelScheduledEmails(
+  supabase: Client,
+  filter: { userId?: number; projectId?: number; contactIds?: number[] },
+  reason: string,
+  actor = "sistem",
+): Promise<number> {
+  if (filter.contactIds && filter.contactIds.length > CONTACTS_PER_QUERY) {
+    let total = 0;
+    for (const part of chunks(filter.contactIds, CONTACTS_PER_QUERY)) {
+      total += await cancelScheduledEmails(
+        supabase,
+        { ...filter, contactIds: part },
+        reason,
+        actor,
+      );
+    }
+    return total;
+  }
+
+  let query = supabase
+    .from("emails")
+    .update({ status: "cancelled", error: reason })
+    .eq("status", "scheduled");
+  if (filter.userId !== undefined) query = query.eq("user_id", filter.userId);
+  if (filter.projectId !== undefined) {
+    query = query.eq("project_id", filter.projectId);
+  }
+  if (filter.contactIds) query = query.in("contact_id", filter.contactIds);
+  const { data } = await query.select(
+    "id, project_id, contact_id, subject, to_email",
+  );
+
+  for (const email of data ?? []) {
+    if (!email.contact_id) continue;
+    await revertStatusAfterCancel(
+      supabase,
+      email.project_id,
+      email.contact_id,
+      actor,
+    );
+  }
+  await logAudit(
+    supabase,
+    (data ?? []).map((email) => ({
+      action: "email.cancelled" as const,
+      actor,
+      projectId: email.project_id,
+      contactId: email.contact_id,
+      subject: email.subject,
+      details: { reason, to: email.to_email },
+    })),
+  );
+  return data?.length ?? 0;
+}
+
+// Red koji predugo stoji u "sending": proces je pukao usred slanja, pa se ne
+// zna da li je mejl otišao. Ne šalje se ponovo sam od sebe — bolje da čovek
+// proveri nego da primalac dobije isti mejl dvaput.
+async function sweepStuck(supabase: Client): Promise<number> {
   const stuckCutoff = new Date(
     Date.now() - STUCK_MINUTES * 60 * 1000,
   ).toISOString();
 
   const { data: swept } = await supabase
     .from("emails")
-    .update({
-      status: "failed",
-      error: "Slanje je prekinuto pre nego što se završilo.",
-    })
+    .update({ status: "failed", error: UNKNOWN_OUTCOME })
     .eq("status", "sending")
     .lt("claimed_at", stuckCutoff)
-    .select("id");
+    .select("id, project_id, contact_id, campaign_lead_id, campaign_step");
+
+  for (const email of swept ?? []) {
+    if (email.campaign_lead_id && email.campaign_step) {
+      await supabase
+        .from("campaign_leads")
+        .update({ status: "error", last_error: UNKNOWN_OUTCOME })
+        .eq("id", email.campaign_lead_id)
+        .eq("next_step", email.campaign_step)
+        .eq("status", "active");
+    }
+    if (email.contact_id) {
+      await markContactFailed(
+        supabase,
+        email.project_id,
+        email.contact_id,
+        "sistem",
+      );
+    }
+  }
+  return swept?.length ?? 0;
+}
+
+// Ulazna tačka za cron: pokupi dospele zakazane mejlove i pošalji ih
+export async function processDueEmails(
+  deadline = Date.now() + 40_000,
+): Promise<ProcessResult> {
+  const supabase = createClient();
+  const result: ProcessResult = {
+    sent: 0,
+    failed: 0,
+    skipped: 0,
+    postponed: 0,
+    cancelled: 0,
+    swept: await sweepStuck(supabase),
+  };
 
   const { data: due, error: dueError } = await supabase
     .from("emails")
@@ -410,32 +741,61 @@ export async function processDueEmails(): Promise<ProcessResult> {
     .order("scheduled_at", { ascending: true })
     .limit(BATCH_SIZE);
 
-  if (dueError) {
-    return {
-      sent: 0,
-      failed: 0,
-      skipped: 0,
-      swept: swept?.length ?? 0,
-      error: dueError.message,
-    };
-  }
-
-  let sent = 0;
-  let failed = 0;
-  let skipped = 0;
+  if (dueError) return { ...result, error: dueError.message };
 
   for (const row of due ?? []) {
+    // Ostatak ide u sledećem minutu — bolje nego da funkcija istekne usred
+    // slanja
+    if (Date.now() > deadline) break;
+
     const claimed = await claimEmail(supabase, row.id);
-    // Otkazan ili preuzet od paralelnog poziva u međuvremenu
+    // Otkazan, pomeren ili preuzet od paralelnog poziva u međuvremenu
     if (!claimed) {
-      skipped += 1;
+      result.skipped += 1;
       continue;
     }
 
-    const result = await sendClaimedEmail(supabase, claimed);
-    if (result.ok) sent += 1;
-    else failed += 1;
+    const reason = await cancelReason(supabase, claimed);
+    if (reason) {
+      await cancelClaimed(supabase, claimed, reason);
+      result.cancelled += 1;
+      continue;
+    }
+
+    // Blokada koja je postojala pri zakazivanju je već pokazana pošiljaocu i
+    // on je odlučio da pošalje; ona koja je stigla kasnije (odjava,
+    // neisporučeno) nije
+    const blocked = (await findBlocked(supabase, [claimed.to_email])).get(
+      claimed.to_email.toLowerCase(),
+    );
+    const outcome =
+      blocked && blocked.since > claimed.created_at
+        ? await markFailed(
+            supabase,
+            claimed,
+            blocked.reason === "unsubscribe"
+              ? "Primalac se u međuvremenu odjavio."
+              : "Adresa je u međuvremenu blokirana.",
+          )
+        : await sendClaimedEmail(supabase, claimed);
+
+    if (outcome.ok) {
+      result.sent += 1;
+    } else if ("retryAt" in outcome && outcome.retryAt) {
+      result.postponed += 1;
+    } else {
+      result.failed += 1;
+      await notify(supabase, [claimed.user_id], {
+        kind: "send_failed",
+        title: `Mejl nije poslat: ${claimed.to_email}`,
+        body: outcome.error,
+        href: claimed.contact_id
+          ? `/contacts/${claimed.contact_id}`
+          : "/mejlovi",
+        dedupeKey: `failed:${claimed.id}`,
+      });
+    }
   }
 
-  return { sent, failed, skipped, swept: swept?.length ?? 0 };
+  return result;
 }

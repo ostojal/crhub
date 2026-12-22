@@ -76,22 +76,50 @@ export const PLACEHOLDER_TOKENS = [
 // kakav jeste — vidi se u kompozeru pre slanja, umesto da tiho nestane.
 const PLACEHOLDER_PATTERN = /\{\{\s*([a-zA-Zčćžšđ_]+)\s*\}\}/g;
 
+// Prazno polje ne sme da ostavi rupu u rečenici: "Zdravo {{ime}}," bez imena
+// treba da bude "Zdravo,", a ne "Zdravo ,". Ispred interpunkcije (ili na kraju)
+// se zato umesto vrednosti upisuje oznaka, koja se zatim briše zajedno sa
+// razmacima ispred nje.
+const EMPTY_MARK = "\u0000";
+
+export function emptyValue(text: string, end: number): string {
+  return /^[,.!?;:)]|^\s*$|^\s*(<br|<\/)/i.test(text.slice(end, end + 10))
+    ? EMPTY_MARK
+    : "";
+}
+
+export function joinEmptyValues(text: string): string {
+  return text.replace(/(?:[ \t\u00a0]|&nbsp;)*\u0000/g, "");
+}
+
 export function applyPlaceholders(
   text: string,
   contact: PlaceholderContact,
   sender?: PlaceholderSender | null,
 ): string {
-  return text.replace(PLACEHOLDER_PATTERN, (match, token: string) => {
-    const key = token.toLowerCase();
+  const filled = text.replace(
+    PLACEHOLDER_PATTERN,
+    (match, token: string, offset: number, whole: string) => {
+      const value = resolvePlaceholder(token, contact, sender);
+      if (value === null) return match;
+      return value || emptyValue(whole, offset + match.length);
+    },
+  );
+  return joinEmptyValues(filled);
+}
 
-    const resolveContact = CONTACT_RESOLVERS[key];
-    if (resolveContact) return resolveContact(contact).trim();
-
-    const resolveSender = SENDER_RESOLVERS[key];
-    if (resolveSender && sender) return resolveSender(sender).trim();
-
-    return match;
-  });
+// Polja kontakta koja tekst koristi, a ovom kontaktu su prazna
+export function emptyPlaceholders(
+  text: string,
+  contact: PlaceholderContact,
+): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(PLACEHOLDER_PATTERN)) {
+    const key = match[1].toLowerCase();
+    const resolve = CONTACT_RESOLVERS[key];
+    if (resolve && !resolve(contact).trim()) found.add(key);
+  }
+  return [...found];
 }
 
 // Vrednost jednog placeholdera (bez zagrada), ili null kad je nepoznat.
