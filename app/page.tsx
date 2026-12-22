@@ -51,7 +51,7 @@ export default async function Home() {
   const project = await getActiveProject();
 
   return (
-    <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-8">
       <h1 className="text-xl font-semibold text-foreground">
         Zdravo{firstName ? `, ${firstName}` : ""}!
       </h1>
@@ -74,13 +74,16 @@ export default async function Home() {
       )}
 
       {links.length > 0 ? (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-6 grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-3">
           {links.map((link) => (
             <Link key={link.href} href={link.href}>
-              <Card className="h-full transition-colors hover:bg-foreground/5">
-                <CardHeader>
+              {/* Na telefonu samo nazivi, da analitika ispod ne bude daleko */}
+              <Card className="h-full transition-colors hover:bg-foreground/5 max-sm:py-4">
+                <CardHeader className="max-sm:px-4">
                   <CardTitle>{link.label}</CardTitle>
-                  <CardDescription>{link.description}</CardDescription>
+                  <CardDescription className="max-sm:hidden">
+                    {link.description}
+                  </CardDescription>
                 </CardHeader>
               </Card>
             </Link>
@@ -127,7 +130,10 @@ async function AdminDashboard({ projectId }: { projectId: number }) {
   const [rows, contactsRes, assignedRes, interactionsRes] = await Promise.all([
     getUsersSummary(projectId),
     // Kontakti su zajednički za sve projekte; dodele i kontaktiranja nisu
-    supabase.from("contacts").select("id", { count: "exact", head: true }),
+    supabase
+      .from("contacts")
+      .select("id", { count: "exact", head: true })
+      .is("deleted_at", null),
     supabase
       .from("assignments")
       .select("id", { count: "exact", head: true })
@@ -157,7 +163,7 @@ async function AdminDashboard({ projectId }: { projectId: number }) {
     <section className="mt-10 space-y-6">
       <h2 className="text-lg font-semibold text-foreground">Analitika</h2>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {tiles.map((tile) => (
           <Card key={tile.label}>
             <CardHeader className="pb-2">

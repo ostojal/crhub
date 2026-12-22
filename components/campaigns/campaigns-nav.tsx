@@ -15,13 +15,16 @@ export function CampaignsNav({
   active: (typeof TABS)[number]["key"];
 }) {
   return (
-    <nav className="mb-6 flex gap-1 border-b">
+    <nav
+      aria-label="Kampanje"
+      className="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b px-4"
+    >
       {TABS.map((tab) => (
         <Link
           key={tab.key}
           href={tab.href}
           className={cn(
-            "-mb-px flex items-center border-b-2 px-3 py-2 text-sm transition-colors",
+            "-mb-px flex shrink-0 items-center border-b-2 px-3 py-2 text-sm transition-colors",
             tab.key === active
               ? "border-primary font-medium text-foreground"
               : "border-transparent text-muted-foreground hover:text-foreground",

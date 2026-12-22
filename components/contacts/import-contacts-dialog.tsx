@@ -30,6 +30,7 @@ import {
   type ContactImportField,
   type ContactImportRow,
 } from "@/lib/contacts/import-fields";
+import { readCsvFile } from "@/lib/read-csv-file";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -99,7 +100,7 @@ export function ImportContactsDialog({
       toast.error("Fajl je veći od 10 MB.");
       return;
     }
-    const parsed = parseCsv(await file.text());
+    const parsed = parseCsv(await readCsvFile(file));
     if (parsed.length === 0) {
       toast.error("Fajl je prazan.");
       return;
@@ -196,7 +197,7 @@ export function ImportContactsDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && !progress && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Uvoz kontakata iz CSV-a</DialogTitle>
           <DialogDescription>

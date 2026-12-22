@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactNames } from "@/components/contact-names";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,11 +36,14 @@ export function EditStatusDialog({
   currentStatus,
   currentTag,
   onClose,
+  onSaved,
 }: {
   contacts: StatusContact[];
   currentStatus?: string | null;
   currentTag?: string | null;
   onClose: () => void;
+  // Samo kad je izmena uspela (izbor u tabeli se tada poništava)
+  onSaved?: () => void;
 }) {
   const isBulk = contacts.length > 1;
 
@@ -61,6 +65,7 @@ export function EditStatusDialog({
 
       if (result.ok) {
         toast.success(result.message);
+        onSaved?.();
         onClose();
       } else {
         toast.error(result.error);
@@ -76,14 +81,7 @@ export function EditStatusDialog({
             {isBulk ? `Izmeni status (${contacts.length})` : "Izmeni status"}
           </DialogTitle>
           <DialogDescription>
-            {isBulk ? (
-              <>Kontakti: {contacts.map((c) => c.name).join(", ")}</>
-            ) : (
-              <>
-                Kontakt:{" "}
-                <span className="font-medium">{contacts[0]?.name}</span>
-              </>
-            )}
+            <ContactNames contacts={contacts} />
           </DialogDescription>
         </DialogHeader>
 

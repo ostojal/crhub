@@ -14,6 +14,7 @@ import { nextWindowStart } from "@/lib/campaigns/time";
 import { requireRole } from "@/lib/dal";
 import type { CampaignRow, LeadStatus } from "@/lib/database.types";
 import { restoreInlineImages } from "@/lib/email/stored-images";
+import { pageParam } from "@/lib/page-param";
 import { requireActiveProject } from "@/lib/projects";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { isOneOf } from "@/lib/validate";
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 const TABS = [
   { key: "pregled", label: "Pregled" },
@@ -38,7 +39,7 @@ function describeWindow(nextStart: Date, timeZone: string): string {
   if (nextStart.getTime() <= Date.now()) {
     return "Slanje je u toku (prozor za slanje je otvoren).";
   }
-  const when = nextStart.toLocaleString("sr-RS", {
+  const when = nextStart.toLocaleString("sr-Latn-RS", {
     timeZone,
     weekday: "long",
     hour: "2-digit",
@@ -86,7 +87,7 @@ export default async function CampaignPage({
   const nextStart = nextWindowStart(campaign);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
       <Link
         href="/kampanje"
         className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -98,7 +99,7 @@ export default async function CampaignPage({
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold text-foreground">
+            <h1 className="text-xl font-semibold break-words text-foreground">
               {campaign.name}
             </h1>
             <CampaignStatusBadge status={campaign.status} />
@@ -112,7 +113,7 @@ export default async function CampaignPage({
         <CampaignActions id={campaign.id} status={campaign.status} />
       </div>
 
-      <nav className="mb-6 flex gap-1 overflow-x-auto border-b">
+      <nav className="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b px-4">
         {TABS.map((t) => (
           <Link
             key={t.key}
@@ -137,7 +138,7 @@ export default async function CampaignPage({
           campaignId={campaign.id}
           status={param("status")}
           search={param("q") ?? ""}
-          page={Math.max(1, Number(param("page")) || 1)}
+          page={pageParam(query)}
         />
       )}
       {tab === "podesavanja" && <SettingsTab campaignId={campaign.id} />}
@@ -268,6 +269,7 @@ async function SequenceTab({ campaignId }: { campaignId: number }) {
       .from("campaign_leads")
       .select("custom_fields")
       .eq("campaign_id", campaignId)
+      .order("id")
       .limit(500),
     supabase
       .from("email_accounts")
@@ -362,7 +364,7 @@ async function LeadsTab({
     .replace(/[%_,()\\]/g, "");
   if (term) query = query.ilike("email", `%${term}%`);
 
-  const [{ data: leads, count }, statusCounts, { count: stepCount }] =
+  const [{ data: leads, count, error }, statusCounts, { count: stepCount }] =
     await Promise.all([
       query,
       Promise.all(
@@ -380,6 +382,14 @@ async function LeadsTab({
         .select("id", { count: "exact", head: true })
         .eq("campaign_id", campaignId),
     ]);
+
+  // Strana van opsega (stari link, uklonjeni leadovi) → prva
+  if (page > 1 && (error?.code === "PGRST103" || leads?.length === 0)) {
+    const target = new URLSearchParams({ tab: "leadovi" });
+    if (statusFilter) target.set("status", statusFilter);
+    if (search) target.set("q", search);
+    redirect(`/kampanje/${campaignId}?${target}`);
+  }
 
   const counts: Partial<Record<LeadStatus, number>> = Object.fromEntries(
     statusCounts.filter(([, n]) => n > 0),

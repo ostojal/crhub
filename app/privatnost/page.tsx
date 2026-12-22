@@ -5,7 +5,7 @@ import Link from "next/link";
 // Javno dostupna stranica — na nju upućuje Privacy policy URL u Google
 // OAuth consent screen-u, pa ne sme biti iza prijave.
 export const metadata: Metadata = {
-  title: `Politika privatnosti — ${APP_NAME}`,
+  title: "Politika privatnosti",
   description: `Kako ${APP_NAME} koristi i čuva podatke, uključujući podatke sa Google naloga.`,
   robots: { index: true, follow: true },
 };
@@ -232,9 +232,10 @@ export default function PrivacyPage() {
           </h2>
           <p>
             Podaci se čuvaju dok su potrebni za rad tima. Administrator u svakom
-            trenutku može da obriše kontakt (zajedno sa njegovom istorijom
-            kontaktiranja) ili korisnički nalog. Za brisanje svojih podataka
-            javi se na{" "}
+            trenutku može da obriše kontakt ili korisnički nalog. Obrisan
+            kontakt prvo ide u korpu, a trajnim brisanjem iz korpe brišu se i
+            njegova istorija kontaktiranja, poslati mejlovi i zadaci. Za
+            brisanje svojih podataka javi se na{" "}
             <a
               href={`mailto:${SUPPORT_EMAIL}`}
               className="underline underline-offset-4"

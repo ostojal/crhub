@@ -17,16 +17,20 @@ import {
   loadLeadFollowUp,
   type LeadFollowUp,
 } from "@/lib/campaigns/lead-schedule";
+import { findBlocked } from "@/lib/campaigns/blocklist";
 import { requireRole } from "@/lib/dal";
+import { formatDate, formatTime, isoDay } from "@/lib/dates";
 import type { InboxLabel } from "@/lib/database.types";
 import { htmlToText } from "@/lib/email/html";
 import { getContactStatuses } from "@/lib/contact-status";
+import { pageParam } from "@/lib/page-param";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { escapeLike, isId, isOneOf } from "@/lib/validate";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 const PAGE_SIZE = 50;
 const THREAD_LIMIT = 20;
@@ -41,25 +45,9 @@ const VIEWS = [
 
 type ViewKey = (typeof VIEWS)[number]["key"];
 
-// Server radi u UTC-u, a tim je u Srbiji
-const DISPLAY_TZ = "Europe/Belgrade";
-
+// Danas stigle poruke pokazuju vreme, starije datum
 function receivedLabel(iso: string): string {
-  const date = new Date(iso);
-  const day = (d: Date) =>
-    d.toLocaleDateString("sr-Latn-RS", { timeZone: DISPLAY_TZ });
-  if (day(date) === day(new Date())) {
-    return date.toLocaleTimeString("sr-Latn-RS", {
-      timeZone: DISPLAY_TZ,
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
-  return date.toLocaleDateString("sr-Latn-RS", {
-    timeZone: DISPLAY_TZ,
-    day: "2-digit",
-    month: "2-digit",
-  });
+  return isoDay(iso) === isoDay() ? formatTime(iso) : formatDate(iso);
 }
 
 export default async function InboxPage({
@@ -88,7 +76,7 @@ export default async function InboxPage({
   const campaignParam = Number(param("c"));
   const campaignFilter =
     isManager && isId(campaignParam) ? campaignParam : null;
-  const page = Math.max(1, Number(param("page")) || 1);
+  const page = pageParam(query);
   const selectedParam = Number(param("m"));
   const selectedId = isId(selectedParam) ? selectedParam : null;
 
@@ -160,6 +148,12 @@ export default async function InboxPage({
     return qs ? `/inbox?${qs}` : "/inbox";
   };
 
+  // Strana van opsega (stari link, obrisane poruke) → poslednja koja postoji.
+  // PostgREST za nju vraća grešku PGRST103 bez ukupnog broja.
+  if (page > 1 && (error?.code === "PGRST103" || page > pageCount)) {
+    redirect(href({ page: null }));
+  }
+
   // Susedne poruke u listi, za prečice j/k
   const listIds = (messages ?? []).map((m) => m.id);
   const position = selectedId ? listIds.indexOf(selectedId) : -1;
@@ -169,10 +163,17 @@ export default async function InboxPage({
   };
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-8">
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:py-8">
       {isManager && <CampaignsNav active="inbox" />}
 
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+      {/* Na telefonu otvorena poruka zauzima celu stranu; zaglavlje i filteri
+          se vraćaju uz „Nazad na listu” */}
+      <div
+        className={cn(
+          "mb-4 flex flex-wrap items-baseline justify-between gap-2",
+          detail && "max-md:hidden",
+        )}
+      >
         <h1 className="text-xl font-semibold text-foreground">Inbox</h1>
         <p className="text-sm text-muted-foreground">
           Odgovori na kampanje i na mejlove poslate iz aplikacije. Proverava se
@@ -180,7 +181,12 @@ export default async function InboxPage({
         </p>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div
+        className={cn(
+          "mb-4 flex flex-wrap items-center gap-2",
+          detail && "max-md:hidden",
+        )}
+      >
         <nav className="flex flex-wrap gap-1.5" aria-label="Prikaz">
           {VIEWS.map((v) => (
             <Link
@@ -192,7 +198,7 @@ export default async function InboxPage({
               })}
               aria-current={view === v.key ? "page" : undefined}
               className={cn(
-                "rounded-full border px-3 py-1 text-sm transition-colors",
+                "rounded-full border px-3 py-1 text-sm transition-colors pointer-coarse:py-2",
                 view === v.key
                   ? "border-primary bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -215,8 +221,8 @@ export default async function InboxPage({
 
       {error ? (
         <p className="text-sm text-destructive">
-          Greška pri učitavanju: {error.message}. Proveri da je pokrenut
-          db/campaigns.sql.
+          Poruke nisu učitane. Osveži stranu; ako se ponovi, proveri da je u
+          Supabase-u pokrenut db/campaigns.sql.
         </p>
       ) : (
         <div className="grid gap-4 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
@@ -317,7 +323,7 @@ export default async function InboxPage({
                 {page > 1 ? (
                   <Link
                     href={href({ page: page - 1, m: null })}
-                    className="inline-flex items-center gap-1 hover:underline"
+                    className="inline-flex items-center gap-1 py-2 hover:underline"
                   >
                     <ChevronLeftIcon className="size-4" />
                     Novije
@@ -331,7 +337,7 @@ export default async function InboxPage({
                 {page < pageCount ? (
                   <Link
                     href={href({ page: page + 1, m: null })}
-                    className="inline-flex items-center gap-1 hover:underline"
+                    className="inline-flex items-center gap-1 py-2 hover:underline"
                   >
                     Starije
                     <ChevronRightIcon className="size-4" />
@@ -435,6 +441,7 @@ async function loadDetail(
     { data: contact },
     { data: account },
     statuses,
+    blocked,
   ] = await Promise.all([
     outgoing,
     incoming,
@@ -443,6 +450,7 @@ async function loadDetail(
           .from("contacts")
           .select("id, first_name, last_name, company")
           .eq("id", message.contact_id)
+          .is("deleted_at", null)
           .maybeSingle()
       : Promise.resolve({ data: null }),
     message.account_id
@@ -457,6 +465,7 @@ async function loadDetail(
       projectId,
       message.contact_id ? [message.contact_id] : [],
     ),
+    findBlocked(supabase, [message.from_email]),
   ]);
 
   // Zakazivanje follow up-a iz poruke (raspored kampanje menja admin/urednik)
@@ -523,7 +532,8 @@ async function loadDetail(
       kind: message.kind,
       label: message.label,
       isRead: message.is_read,
-      contactId: message.contact_id,
+      // Kontakt iz korpe se ne nudi: link bi vodio na praznu stranu
+      contactId: contact?.id ?? null,
       contactName: contact
         ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") ||
           null
@@ -534,6 +544,7 @@ async function loadDetail(
         : null,
       campaignId: message.campaign_id,
       campaignName: message.campaigns?.name ?? null,
+      blocked: [...blocked.values()][0] ?? null,
       gmailUrl:
         gmailAddress && message.gmail_thread_id
           ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(gmailAddress)}#all/${message.gmail_thread_id}`

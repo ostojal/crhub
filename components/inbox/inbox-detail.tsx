@@ -1,5 +1,7 @@
 "use client";
 
+import { DiscardDialog } from "@/components/discard-dialog";
+import { BlockedNotice } from "@/components/email/blocked-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
@@ -26,13 +28,15 @@ import {
 } from "@/lib/campaigns/constants";
 import { COMMUNICATION_STATUSES } from "@/lib/constants";
 import type {
+  BlocklistRow,
   CommunicationStatus,
   InboxKind,
   InboxLabel,
 } from "@/lib/database.types";
+import { formatDateTime } from "@/lib/dates";
 import { isEmptyHtml } from "@/lib/email/html";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { cn } from "@/lib/utils";
-import { format } from "date-fns";
 import {
   ArrowLeftIcon,
   ExternalLinkIcon,
@@ -62,6 +66,8 @@ export type InboxDetailMessage = {
   campaignId: number | null;
   campaignName: string | null;
   gmailUrl: string | null;
+  // Adresa pošiljaoca je na listi blokiranih (null = nije)
+  blocked: { reason: BlocklistRow["reason"]; since: string } | null;
 };
 
 export type ThreadItem = {
@@ -107,6 +113,10 @@ export function InboxDetail({
   }, [message.contactStatus]);
   const [replying, setReplying] = useState(false);
   const [body, setBody] = useState("");
+  const [allowBlocked, setAllowBlocked] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const hasDraft = replying && !isEmptyHtml(body);
+  useUnsavedChanges(hasDraft);
   const [isPending, startTransition] = useTransition();
 
   // Otvorena poruka se označava kao pročitana
@@ -175,6 +185,8 @@ export function InboxDetail({
       ) {
         return;
       }
+      // Prečica ne sme da odbaci započet odgovor
+      if (hasDraft && event.key !== "r") return;
       if (event.key === "j" && nextHref) router.push(nextHref);
       else if (event.key === "k" && prevHref) router.push(prevHref);
       else if (event.key === "r" && canReplyHere) setReplying(true);
@@ -193,7 +205,7 @@ export function InboxDetail({
       return;
     }
     startTransition(async () => {
-      const result = await replyToInboxMessage(message.id, body);
+      const result = await replyToInboxMessage(message.id, body, allowBlocked);
       if (result.ok) {
         toast.success(result.message);
         setBody("");
@@ -206,7 +218,7 @@ export function InboxDetail({
   };
 
   return (
-    <article className="space-y-4 rounded-md border p-4">
+    <article className="space-y-4 rounded-md border p-3 sm:p-4">
       <Link
         href={backHref}
         className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:hidden"
@@ -291,9 +303,7 @@ export function InboxDetail({
             </>
           )}
           <dt className="text-muted-foreground">Primljeno</dt>
-          <dd className="tabular-nums">
-            {format(new Date(message.receivedAt), "dd.MM.yyyy. HH:mm")}
-          </dd>
+          <dd className="tabular-nums">{formatDateTime(message.receivedAt)}</dd>
         </dl>
 
         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -371,6 +381,14 @@ export function InboxDetail({
           <p className="text-sm text-muted-foreground">
             Odgovor ide sa {message.toEmail ?? "istog naloga"} u istu nit.
           </p>
+          {message.blocked && (
+            <BlockedNotice
+              reason={message.blocked.reason}
+              since={message.blocked.since}
+              confirmed={allowBlocked}
+              onConfirm={setAllowBlocked}
+            />
+          )}
           <RichTextEditor
             defaultValue=""
             onChange={setBody}
@@ -379,17 +397,35 @@ export function InboxDetail({
             minHeight="8rem"
           />
           <div className="flex gap-2">
-            <Button onClick={sendReply} disabled={isPending}>
+            <Button
+              onClick={sendReply}
+              disabled={
+                isPending || (message.blocked !== null && !allowBlocked)
+              }
+            >
               {isPending ? "Slanje…" : "Pošalji"}
             </Button>
             <Button
               variant="outline"
-              onClick={() => setReplying(false)}
+              onClick={() =>
+                hasDraft ? setDiscarding(true) : setReplying(false)
+              }
               disabled={isPending}
             >
               Otkaži
             </Button>
           </div>
+          <DiscardDialog
+            open={discarding}
+            title="Odbaciti odgovor?"
+            description="Odgovor nije poslat. Ako ga odbaciš, tekst je izgubljen."
+            onCancel={() => setDiscarding(false)}
+            onConfirm={() => {
+              setDiscarding(false);
+              setBody("");
+              setReplying(false);
+            }}
+          />
         </div>
       )}
 
@@ -419,7 +455,7 @@ function ThreadEntry({ item }: { item: ThreadItem }) {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-2 text-left"
+        className="flex w-full items-center gap-2 py-1 text-left"
         aria-expanded={expanded}
       >
         <span className="font-medium">
@@ -433,7 +469,7 @@ function ThreadEntry({ item }: { item: ThreadItem }) {
           {expanded ? "" : text.slice(0, 140)}
         </span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {item.at ? format(new Date(item.at), "dd.MM.yyyy. HH:mm") : ""}
+          {item.at ? formatDateTime(item.at) : ""}
         </span>
       </button>
 

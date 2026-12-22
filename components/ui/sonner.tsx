@@ -37,6 +37,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
           toast: "cn-toast",
         },
       }}
+      // Iznad donje trake sa stranicama (telefon, tablet)
+      offset={{ bottom: "var(--toast-bottom)", right: 24 }}
+      mobileOffset={{ bottom: "var(--toast-bottom)", left: 12, right: 12 }}
       {...props}
     />
   );

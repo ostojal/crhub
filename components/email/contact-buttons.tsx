@@ -22,6 +22,7 @@ export function ContactButtons({
   return (
     <>
       <Button
+        className="max-sm:flex-1"
         onClick={() => setDialog("compose")}
         disabled={!contactEmail}
         title={contactEmail ? undefined : "Kontakt nema email adresu"}
@@ -30,7 +31,11 @@ export function ContactButtons({
         Kontaktiraj
       </Button>
 
-      <Button variant="outline" onClick={() => setDialog("log")}>
+      <Button
+        className="max-sm:flex-1"
+        variant="outline"
+        onClick={() => setDialog("log")}
+      >
         <PhoneOutgoingIcon data-icon="inline-start" />
         Evidentiraj
       </Button>

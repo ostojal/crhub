@@ -8,9 +8,10 @@ import { getActiveProject, getProjects } from "@/lib/projects";
 import { LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import { FdLogo } from "./fd-logo";
+import { BottomNav } from "./bottom-nav";
 import { MainNav } from "./main-nav";
+import { NotificationBell } from "./notifications/notification-bell";
 import { QuickSearch } from "./quick-search";
-import { LinkPending } from "./link-pending";
 import { Button } from "./ui/button";
 import {
   DropdownMenu,
@@ -37,112 +38,103 @@ export default async function Navbar() {
   const initial = (name ?? email ?? "?").charAt(0).toUpperCase();
 
   return (
-    <header className="sticky top-0 z-10 border-b border-foreground/10 bg-background/80 py-2 backdrop-blur">
-      <nav
-        aria-label="Glavna navigacija"
-        className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4"
-      >
-        <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center justify-center gap-4">
-            <div className="grid size-10 place-items-center">
-              <FdLogo width={64} height={64} />
-            </div>
-
-            <p className="font-heading font-semibold">{APP_NAME}</p>
-          </Link>
-
-          {links.length > 0 && <MainNav links={links} />}
-        </div>
-
-        <div className="flex items-center gap-3">
-          {links.length > 0 && <QuickSearch links={links} />}
-
-          <ProjectSwitcher
-            projects={projects}
-            activeSlug={activeProject?.slug ?? null}
-          />
-
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              className="flex items-center gap-3 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              aria-label="Meni naloga i navigacija"
+    <>
+      <header className="sticky top-0 z-20 border-b border-foreground/10 bg-background/90 backdrop-blur">
+        <nav
+          aria-label="Glavna navigacija"
+          className="mx-auto flex h-14 max-w-[96rem] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4"
+        >
+          <div className="flex min-w-0 items-center gap-4">
+            <Link
+              href="/"
+              aria-label={`${APP_NAME}, početna`}
+              className="flex items-center justify-center gap-2 sm:gap-3"
             >
-              {image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={image}
-                  alt={name ?? email ?? "User"}
-                  width={32}
-                  height={32}
-                  referrerPolicy="no-referrer"
-                  className="h-8 w-8 rounded-full border border-foreground/10"
-                />
-              ) : (
-                <div className="flex h-8 w-8 items-center justify-center rounded-full border border-foreground/10 bg-foreground/5 text-xs font-medium text-foreground">
-                  {initial}
-                </div>
-              )}
-
-              <span className="hidden text-sm text-foreground/70 sm:inline">
-                {name ?? email}
-              </span>
-            </DropdownMenuTrigger>
-
-            <DropdownMenuContent className="w-min">
-              <div className="px-2 py-1.5 text-xs text-muted-foreground">
-                {user ? ROLE_LABELS[user.role] : "Bez pristupa"}
+              <div className="grid size-10 place-items-center">
+                <FdLogo width={64} height={64} />
               </div>
 
-              {links.length > 0 && (
-                <div className="sm:hidden">
-                  <DropdownMenuSeparator />
-                  {links.map((link) => (
-                    <DropdownMenuItem key={link.href} asChild>
-                      <Button
-                        variant="ghost"
-                        className="w-full justify-start"
-                        asChild
-                      >
-                        <Link
-                          href={link.href}
-                          className="flex w-full items-center"
-                        >
-                          <span>{link.label}</span>
-                          <LinkPending />
-                        </Link>
-                      </Button>
-                    </DropdownMenuItem>
-                  ))}
-                </div>
-              )}
+              <p className="hidden font-heading font-semibold whitespace-nowrap sm:block">
+                {APP_NAME}
+              </p>
+            </Link>
 
-              <DropdownMenuItem asChild>
-                <ThemeToggle />
-              </DropdownMenuItem>
+            {links.length > 0 && <MainNav links={links} />}
+          </div>
 
-              <DropdownMenuSeparator />
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {links.length > 0 && <QuickSearch links={links} />}
 
-              <form
-                action={async () => {
-                  "use server";
-                  await signOut({ redirectTo: "/login" });
-                }}
+            <ProjectSwitcher
+              projects={projects}
+              activeSlug={activeProject?.slug ?? null}
+            />
+
+            {user && <NotificationBell />}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="flex shrink-0 items-center gap-3 rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                aria-label="Meni naloga"
               >
+                {image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={image}
+                    alt={name ?? email ?? "User"}
+                    width={32}
+                    height={32}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 rounded-full border border-foreground/10"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-foreground/10 bg-foreground/5 text-xs font-medium text-foreground">
+                    {initial}
+                  </div>
+                )}
+
+                <span className="hidden max-w-40 truncate text-sm text-foreground/70 min-[96rem]:inline">
+                  {name ?? email}
+                </span>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent align="end" className="w-52">
+                <p className="truncate px-2 pt-1.5 text-sm font-medium">
+                  {name ?? email}
+                </p>
+                <div className="px-2 pb-1.5 text-xs text-muted-foreground">
+                  {user ? ROLE_LABELS[user.role] : "Bez pristupa"}
+                </div>
+
                 <DropdownMenuItem asChild>
-                  <Button
-                    variant="ghost"
-                    className="w-full justify-start"
-                    type="submit"
-                  >
-                    <LogOutIcon />
-                    <span>Odjavi se</span>
-                  </Button>
+                  <ThemeToggle />
                 </DropdownMenuItem>
-              </form>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </nav>
-    </header>
+
+                <DropdownMenuSeparator />
+
+                <form
+                  action={async () => {
+                    "use server";
+                    await signOut({ redirectTo: "/login" });
+                  }}
+                >
+                  <DropdownMenuItem asChild>
+                    <Button
+                      variant="ghost"
+                      className="w-full justify-start"
+                      type="submit"
+                    >
+                      <LogOutIcon />
+                      <span>Odjavi se</span>
+                    </Button>
+                  </DropdownMenuItem>
+                </form>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </nav>
+      </header>
+      {links.length > 0 && <BottomNav links={links} />}
+    </>
   );
 }

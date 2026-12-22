@@ -180,25 +180,25 @@ function AssignDialogInner({
           {singleContact && company && (companyInfo?.total ?? 0) > 1 && (
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Opseg dodele</legend>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-10">
                 <input
                   type="radio"
                   name="assign-scope"
                   value="contact"
                   checked={scope === "contact"}
                   onChange={() => setScope("contact")}
-                  className="accent-primary"
+                  className="size-4 shrink-0 accent-primary"
                 />
                 Samo ovaj kontakt
               </label>
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-10">
                 <input
                   type="radio"
                   name="assign-scope"
                   value="company"
                   checked={scope === "company"}
                   onChange={() => setScope("company")}
-                  className="accent-primary"
+                  className="size-4 shrink-0 accent-primary"
                 />
                 <span>
                   Svi kontakti firme {company}

@@ -9,7 +9,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { UserSummaryRow } from "@/lib/analytics";
-import { format } from "date-fns";
+import { ROLE_LABELS } from "@/lib/constants";
+import { formatDateTime } from "@/lib/dates";
 import Link from "next/link";
 
 export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
@@ -20,7 +21,14 @@ export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
           rows.map((row) => (
             <MobileCard key={row.userId} className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <span className="font-medium">{row.name}</span>
+                <span className="min-w-0">
+                  <span className="block font-medium break-words">
+                    {row.name}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {ROLE_LABELS[row.role]}
+                  </span>
+                </span>
                 <Button variant="outline" size="sm" asChild>
                   <Link href={`/analitika?user=${row.userId}`}>Detalji</Link>
                 </Button>
@@ -32,20 +40,24 @@ export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
                 <MobileField label="Kontaktirano">
                   <span className="tabular-nums">{row.contacted}</span>
                 </MobileField>
-                <MobileField label="Poslato follow-upova">
+                <MobileField label="Poslato mejlova">
+                  <span className="tabular-nums">{row.sent}</span>
+                </MobileField>
+                <MobileField label="Od toga follow up">
                   <span className="tabular-nums">{row.followUpsSent}</span>
                 </MobileField>
+                <MobileField label="Odgovorilo">
+                  <span className="tabular-nums">{row.replied}</span>
+                </MobileField>
                 <MobileField label="Poslednja aktivnost">
-                  {row.lastActivity
-                    ? format(row.lastActivity, "dd.MM.yyyy. HH:mm")
-                    : "-"}
+                  {row.lastActivity ? formatDateTime(row.lastActivity) : "-"}
                 </MobileField>
               </div>
             </MobileCard>
           ))
         ) : (
           <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
-            Nema korisnika sa ulogom Korisnik.
+            Još niko nema pristup aplikaciji.
           </div>
         )}
       </div>
@@ -57,9 +69,9 @@ export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
               <TableHead className="px-4">Korisnik</TableHead>
               <TableHead className="px-4 text-right">Dodeljeno</TableHead>
               <TableHead className="px-4 text-right">Kontaktirano</TableHead>
-              <TableHead className="px-4 text-right">
-                Poslato follow-upova
-              </TableHead>
+              <TableHead className="px-4 text-right">Mejlova</TableHead>
+              <TableHead className="px-4 text-right">Follow up</TableHead>
+              <TableHead className="px-4 text-right">Odgovorilo</TableHead>
               <TableHead className="px-4">Poslednja aktivnost</TableHead>
               <TableHead className="px-4 text-right">
                 <span className="sr-only">Detalji</span>
@@ -70,7 +82,12 @@ export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
             {rows.length ? (
               rows.map((row) => (
                 <TableRow key={row.userId}>
-                  <TableCell className="px-4 font-medium">{row.name}</TableCell>
+                  <TableCell className="px-4 font-medium whitespace-normal">
+                    {row.name}
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {ROLE_LABELS[row.role]}
+                    </span>
+                  </TableCell>
                   <TableCell className="px-4 text-right tabular-nums">
                     {row.assigned}
                   </TableCell>
@@ -78,11 +95,17 @@ export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
                     {row.contacted}
                   </TableCell>
                   <TableCell className="px-4 text-right tabular-nums">
+                    {row.sent}
+                  </TableCell>
+                  <TableCell className="px-4 text-right tabular-nums">
                     {row.followUpsSent}
+                  </TableCell>
+                  <TableCell className="px-4 text-right tabular-nums">
+                    {row.replied}
                   </TableCell>
                   <TableCell className="px-4">
                     {row.lastActivity ? (
-                      format(row.lastActivity, "dd.MM.yyyy. HH:mm")
+                      formatDateTime(row.lastActivity)
                     ) : (
                       <span className="text-muted-foreground">-</span>
                     )}
@@ -98,8 +121,8 @@ export function UsersSummaryTable({ rows }: { rows: UserSummaryRow[] }) {
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center">
-                  Nema korisnika sa ulogom Korisnik.
+                <TableCell colSpan={8} className="h-24 text-center">
+                  Još niko nema pristup aplikaciji.
                 </TableCell>
               </TableRow>
             )}

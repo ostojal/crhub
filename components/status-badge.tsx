@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 // Zaobljeni obojeni okvir oko statusa komunikacije. Boja nosi značenje:
 // zeleno = poslato/prihvaćeno, narandžasto = traži akciju (follow up), žuto =
 // na čekanju, sivo = nije kontaktiran, plavo = dobijen odgovor, crveno =
-// odbijeno. Prazan status → "Nije kontaktiran". Čista prezentaciona
+// odbijeno, puno crveno = mejl nije stigao. Prazan status → "Nije kontaktiran". Čista prezentaciona
 // komponenta — radi i na serveru i na klijentu.
 const STATUS_STYLES: Record<string, string> = {
   "Nije kontaktiran":
@@ -21,6 +21,9 @@ const STATUS_STYLES: Record<string, string> = {
   Prihvaćeno:
     "border-emerald-600/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
   Odbijeno: "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-400",
+  // Puna boja, da se ne pomeša sa "Odbijeno": mejl uopšte nije stigao
+  Neuspelo:
+    "border-rose-700 bg-rose-700 text-white dark:border-rose-500 dark:bg-rose-600",
   // Nije vrednost iz baze — vidi `pending` ispod
   Zakazano:
     "border-indigo-600/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400",
@@ -38,11 +41,14 @@ export function StatusBadge({
   status,
   pending,
   className,
+  children,
 }: {
   status: string | null | undefined;
   // Kontakt ima mejl koji čeka slanje
   pending?: boolean;
   className?: string;
+  // Dodatak unutar okvira (strelica kad se status menja klikom)
+  children?: React.ReactNode;
 }) {
   const label =
     pending && status && PENDING_OVER.has(status)
@@ -59,6 +65,7 @@ export function StatusBadge({
       )}
     >
       {label}
+      {children}
     </span>
   );
 }

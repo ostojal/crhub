@@ -5,14 +5,19 @@ import type {
 import { ContactsTable } from "@/components/contacts-table/contacts-table";
 import { getContactCategories } from "@/lib/categories";
 import { COMMUNICATION_STATUSES } from "@/lib/constants";
-import { applyFilter, createSearchFilter } from "@/lib/create-search-filter";
+import {
+  applyFilter,
+  createSearchFilter,
+  type StatusCondition,
+} from "@/lib/create-search-filter";
+import { findBlocked } from "@/lib/campaigns/blocklist";
 import { requireRole } from "@/lib/dal";
+import { CONTACTS_PAGE_SIZE as PAGE_SIZE } from "@/lib/contacts/page-size";
 import { getPendingEmailContactIds } from "@/lib/email/status";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { isOneOf } from "@/lib/validate";
-
-const PAGE_SIZE = 25;
+import { redirect } from "next/navigation";
 
 // Urednik vidi kontakt u istom obimu kao admin — bez toga ne bi mogao ni da
 // mu pošalje mejl. Razlika je u izmenama: dodavanje, izmena i brisanje
@@ -23,19 +28,26 @@ const CONTACT_SELECT =
 export default async function ContactsPage({
   searchParams,
 }: {
-  searchParams: Promise<{
-    page?: number;
-    sort?: string;
-    q?: string;
-    category?: string;
-    status?: string;
-    assignee?: string;
-  }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const me = await requireRole("admin", "editor");
   const project = await requireActiveProject();
 
-  const { page, sort, q, category, status, assignee } = await searchParams;
+  const params = await searchParams;
+  // Ponovljen parametar (?q=a&q=b) stiže kao niz — uzima se prvi
+  const param = (key: string) => {
+    const value = params[key];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const [sort, q, category, status, assignee] = [
+    param("sort"),
+    param("q"),
+    param("category"),
+    param("status"),
+    param("assignee"),
+  ];
+  const pageParam = Number(param("page") ?? 1);
+  const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
 
   const supabase = createClient();
   const categories = await getContactCategories();
@@ -54,7 +66,11 @@ export default async function ContactsPage({
         ? assigneeId
         : null;
 
+  const statusConditions: StatusCondition[] = [];
+  const searchFilter = createSearchFilter(q?.trim(), statusConditions);
+
   const embeds = [
+    ...statusConditions.map(({ alias }) => `${alias}:contact_status(id)`),
     statusFilter === "Nije kontaktiran"
       ? "sf:contact_status(id)"
       : statusFilter
@@ -81,6 +97,14 @@ export default async function ContactsPage({
   });
 
   for (const builder of [query, countQuery]) {
+    builder.is("deleted_at", null);
+
+    for (const { alias, statuses } of statusConditions) {
+      builder
+        .eq(`${alias}.project_id`, project.id)
+        .in(`${alias}.communication_status`, statuses);
+    }
+
     if (statusFilter === "Nije kontaktiran") {
       builder
         .eq("sf.project_id", project.id)
@@ -109,8 +133,6 @@ export default async function ContactsPage({
     query.eq("category", category);
     countQuery.eq("category", category);
   }
-
-  const searchFilter = createSearchFilter(q?.trim());
 
   if (searchFilter) {
     applyFilter(query, searchFilter);
@@ -143,7 +165,7 @@ export default async function ContactsPage({
   // Stabilna paginacija kad primarna kolona ima ponovljene vrednosti
   query.order("id", { ascending: true });
 
-  query.range(((page ?? 1) - 1) * PAGE_SIZE, (page ?? 1) * PAGE_SIZE - 1);
+  query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
 
   // Tri nezavisna upita idu paralelno — jedno kruženje do baze umesto tri
   const assigneesQuery = supabase
@@ -167,9 +189,21 @@ export default async function ContactsPage({
     { data: campaigns },
   ] = await Promise.all([query, countQuery, assigneesQuery, campaignsQuery]);
 
+  // Strana van opsega (stara veza, obrisani kontakti) vodi na poslednju
+  const lastPage = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE));
+  if (page > lastPage && count !== null) {
+    const next = new URLSearchParams();
+    for (const key of ["sort", "q", "category", "status", "assignee"]) {
+      const value = param(key);
+      if (value) next.set(key, value);
+    }
+    if (lastPage > 1) next.set("page", String(lastPage));
+    redirect(`/contacts${next.size ? `?${next}` : ""}`);
+  }
+
   if (error) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
           Greška pri učitavanju kontakata: {error.message}
         </p>
@@ -181,16 +215,22 @@ export default async function ContactsPage({
 
   // Kontakti sa mejlom koji čeka slanje — status im se prikazuje kao
   // "Zakazano"
-  const pending = await getPendingEmailContactIds(
-    supabase,
-    project.id,
-    rows.map((row) => row.id),
-  );
+  const [pending, blocked] = await Promise.all([
+    getPendingEmailContactIds(
+      supabase,
+      project.id,
+      rows.map((row) => row.id),
+    ),
+    findBlocked(
+      supabase,
+      rows.map((row) => row.email),
+    ),
+  ]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-[96rem] px-4 py-6 sm:py-8">
       <h1 className="text-xl font-semibold text-foreground">Kontakti</h1>
-      <p className="mb-6 text-sm text-foreground/60">
+      <p className="mb-4 text-sm text-foreground/60 sm:mb-6">
         Dodele i statusi važe za projekat {project.name}.
       </p>
 
@@ -198,6 +238,8 @@ export default async function ContactsPage({
         contacts={rows.map((row) => ({
           ...row,
           email_pending: pending.has(row.id),
+          email_blocked:
+            blocked.get(row.email?.trim().toLowerCase() ?? "")?.reason ?? null,
         }))}
         contactsCount={count ?? 0}
         viewer={me.role as "admin" | "editor"}

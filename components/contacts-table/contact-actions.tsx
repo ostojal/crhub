@@ -50,6 +50,7 @@ export type ContactActionHandlers = {
   onEdit: (contact: ContactRow) => void;
   onEditStatus: (contact: ContactRow) => void;
   onLog: (contact: ContactRow) => void;
+  onDeleted: (contact: ContactRow) => void;
 };
 
 export function ContactActions({
@@ -82,6 +83,7 @@ export function ContactActions({
 
       if (result.ok) {
         toast.success(result.message);
+        handlers.onDeleted(contact);
       } else {
         toast.error(result.error);
       }
@@ -91,13 +93,17 @@ export function ContactActions({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-8 w-8 p-0" disabled={isPending}>
-          <span className="sr-only">Otvori meni</span>
-          <MoreHorizontal className="h-4 w-4" />
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={isPending}
+          aria-label={`Meni za kontakt ${contactName(contact)}`}
+        >
+          <MoreHorizontal />
         </Button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent className="min-w-max">
+      <DropdownMenuContent align="end" className="min-w-max">
         {/* Pregled i rad sa kontaktom idu i uredniku; izmena samog kontakta
             (podaci, beleška, brisanje) ostaje adminu */}
         <DropdownMenuItem asChild>
@@ -175,7 +181,7 @@ export function ContactActions({
         {isAdmin && (
           <DropdownMenuItem onSelect={() => handlers.onEdit(contact)}>
             <EditIcon />
-            Promeni info
+            Izmeni podatke
           </DropdownMenuItem>
         )}
 
@@ -192,7 +198,7 @@ export function ContactActions({
               }}
             >
               <NotebookPenIcon />
-              Promeni note
+              Izmeni belešku
             </DropdownMenuItem>
           </NotesDialog>
         )}
@@ -229,13 +235,13 @@ export function ContactActions({
               <AlertDialogContent>
                 <AlertDialogHeader>
                   <AlertDialogTitle>
-                    Da li ste sigurni da želite da obrišete kontakt{" "}
-                    {contactName(contact)}?
+                    Prebaciti kontakt {contactName(contact)} u korpu?
                   </AlertDialogTitle>
 
                   <AlertDialogDescription>
-                    Ova akcija je nepovratna. Kontakt će biti trajno obrisan iz
-                    baze podataka bez mogućnosti vraćanja.
+                    Kontakt nestaje iz lista i pretrage na svim projektima.
+                    Administrator može da ga vrati iz korpe (Podešavanja →
+                    Korpa), zajedno sa istorijom.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
 
@@ -247,7 +253,7 @@ export function ContactActions({
                     onClick={handleDelete}
                     disabled={isPending}
                   >
-                    Obriši
+                    Prebaci u korpu
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -259,23 +265,19 @@ export function ContactActions({
   );
 }
 
-// Učitava se tek kad se dijalog otvori (mount sadržaja) i upozorava šta se
-// sve briše zajedno sa kontaktom
+// Učitava se tek kad se dijalog otvori (mount sadržaja) i upozorava na ono što
+// se vraćanjem iz korpe ne vraća samo od sebe
 function DeleteImpactNote({ contactId }: { contactId: number }) {
   const [impact, setImpact] = useState<{
     interactions: number;
     assigned: boolean;
+    scheduled: number;
   } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     getContactDeleteImpact(contactId).then((result) => {
-      if (!cancelled && result.ok) {
-        setImpact({
-          interactions: result.interactions,
-          assigned: result.assigned,
-        });
-      }
+      if (!cancelled && result.ok) setImpact(result);
     });
 
     return () => {
@@ -283,15 +285,18 @@ function DeleteImpactNote({ contactId }: { contactId: number }) {
     };
   }, [contactId]);
 
-  if (!impact || (impact.interactions === 0 && !impact.assigned)) return null;
+  if (!impact) return null;
+  const notes = [
+    impact.scheduled > 0 && `otkazuju se zakazani mejlovi: ${impact.scheduled}`,
+    impact.assigned && "nestaje iz liste korisnika kome je dodeljen",
+    impact.interactions > 0 &&
+      `čuva se istorija kontaktiranja: ${impact.interactions}`,
+  ].filter(Boolean);
+  if (notes.length === 0) return null;
 
   return (
-    <p className="text-sm text-amber-600 dark:text-amber-500">
-      Zajedno sa kontaktom
-      {impact.interactions > 0 &&
-        ` se briše i istorija kontaktiranja (${impact.interactions})`}
-      {impact.interactions > 0 && impact.assigned && ", a"}
-      {impact.assigned && " kontakt nestaje iz radnog prostora korisnika"}.
+    <p className="text-sm text-amber-700 dark:text-amber-500">
+      Uz to: {notes.join("; ")}.
     </p>
   );
 }

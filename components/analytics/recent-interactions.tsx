@@ -4,7 +4,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { RecentInteraction } from "@/lib/analytics";
-import { format } from "date-fns";
+import { formatDateTime } from "@/lib/dates";
+import { INTERACTION_TYPE_LABELS, type InteractionType } from "@/lib/constants";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -47,7 +48,7 @@ export function RecentInteractionsCard({
                   className="flex flex-wrap items-baseline gap-2 text-sm"
                 >
                   <span className="text-muted-foreground tabular-nums">
-                    {format(interaction.created_at, "dd.MM.yyyy. HH:mm")}
+                    {formatDateTime(interaction.created_at)}
                   </span>
                   {interaction.contactId ? (
                     <Link
@@ -67,7 +68,9 @@ export function RecentInteractionsCard({
                     </span>
                   )}
                   <Badge variant="secondary">
-                    {interaction.type || "Nepoznato"}
+                    {INTERACTION_TYPE_LABELS[
+                      interaction.type as InteractionType
+                    ] ?? "Nepoznato"}
                   </Badge>
                 </li>
               ))}

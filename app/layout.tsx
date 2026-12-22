@@ -18,7 +18,7 @@ const roboto = Roboto({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   // Mora da se poklapa sa imenom aplikacije na Google OAuth consent screen-u
-  title: APP_NAME,
+  title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description:
     "Interni CRM alat za vođenje poslovnih kontakata, raspodelu posla u timu i komunikaciju sa kontaktima.",
 

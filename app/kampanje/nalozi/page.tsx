@@ -50,7 +50,7 @@ export default async function AccountsPage() {
 
   if (error) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
           Greška pri učitavanju naloga: {error.message}. Proveri da je pokrenut
           db/campaigns.sql.
@@ -84,7 +84,12 @@ export default async function AccountsPage() {
     signature: account.signature,
     sentToday: counts.get(account.id) ?? 0,
     canRead: canReadInbox(account),
-    lastSyncedAt: account.last_synced_at,
+    lastSyncOkAt: account.last_sync_ok_at,
+    pausedUntil:
+      account.rate_limited_until &&
+      new Date(account.rate_limited_until) > new Date()
+        ? account.rate_limited_until
+        : null,
     lastSyncError: account.last_sync_error,
     smtp:
       account.provider === "smtp"
@@ -102,7 +107,7 @@ export default async function AccountsPage() {
   }));
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">
         Email nalozi
       </h1>

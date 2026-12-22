@@ -154,14 +154,14 @@ export function QuickSearch({ links }: { links: NavLink[] }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-full border bg-background px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="flex h-8 items-center gap-2 rounded-full border bg-background px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-10"
         aria-label="Brza pretraga (Ctrl+K)"
         aria-keyshortcuts="Control+K Meta+K"
       >
         <SearchIcon className="size-4" aria-hidden />
-        <span className="hidden lg:inline">Pretraga</span>
+        <span className="hidden min-[80rem]:inline">Pretraga</span>
         <kbd
-          className="hidden rounded border bg-muted px-1.5 font-mono text-xs lg:inline"
+          className="hidden rounded border bg-muted px-1.5 font-mono text-xs min-[80rem]:inline"
           aria-hidden
         >
           {isMac ? "⌘K" : "Ctrl K"}
@@ -177,7 +177,7 @@ export function QuickSearch({ links }: { links: NavLink[] }) {
       >
         <DialogContent
           showCloseButton={false}
-          className="top-[15%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl"
+          className="top-2 translate-y-0 gap-0 overflow-hidden p-0 sm:top-[15%] sm:max-w-xl sm:gap-0 sm:p-0"
         >
           <DialogTitle className="sr-only">Brza pretraga</DialogTitle>
           <DialogDescription className="sr-only">

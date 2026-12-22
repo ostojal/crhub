@@ -35,7 +35,7 @@ import {
   type Role,
 } from "@/lib/constants";
 import { isOneOf } from "@/lib/validate";
-import { format } from "date-fns";
+import { formatDate } from "@/lib/dates";
 import { Trash2Icon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -122,7 +122,7 @@ export function UsersTable({
                 <div className="flex items-center justify-between gap-3 border-t pt-2">
                   {roleSelect(user, isSelf)}
                   <span className="text-sm text-muted-foreground">
-                    {format(user.created_at, "dd.MM.yyyy.")}
+                    {formatDate(user.created_at)}
                   </span>
                 </div>
               </MobileCard>
@@ -166,7 +166,7 @@ export function UsersTable({
                       {roleSelect(user, isSelf)}
                     </TableCell>
                     <TableCell className="px-4">
-                      {format(user.created_at, "dd.MM.yyyy.")}
+                      {formatDate(user.created_at)}
                     </TableCell>
                     <TableCell className="px-4 text-right">
                       {!isSelf && (

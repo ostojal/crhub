@@ -5,8 +5,8 @@ import { LogInteractionDialog } from "@/components/interactions/log-interaction-
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { markReplyReceived } from "@/lib/actions/follow-up";
+import { formatDate } from "@/lib/dates";
 import type { FollowUpItem, FollowUpQueue } from "@/lib/follow-up";
-import { format } from "date-fns";
 import { MailIcon, PhoneOutgoingIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,9 @@ type OpenDialog =
   | { kind: "compose"; item: FollowUpItem }
   | { kind: "call"; item: FollowUpItem }
   | null;
+
+// Red ume da ima i hiljade kontakata, pa se prikazuje deo po deo
+const PAGE = 20;
 
 // Srpska množina: 1 dan, 2–4 dana, 5+ dana, uz izuzetak za 11–14
 function daysLabel(days: number): string {
@@ -42,6 +45,23 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [isPending, startTransition] = useTransition();
+  const [visible, setVisible] = useState({ followUp: PAGE, call: PAGE });
+
+  const more = (list: keyof typeof visible) => {
+    const hidden = queue[list].length - visible[list];
+    if (hidden <= 0) return null;
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          setVisible((v) => ({ ...v, [list]: v[list] + PAGE * 5 }))
+        }
+      >
+        Prikaži još (ostalo {hidden})
+      </Button>
+    );
+  };
 
   const handleReply = (contactId: number) => {
     startTransition(async () => {
@@ -82,7 +102,7 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
         )}
         <p className="text-xs text-muted-foreground">
           Kontaktiran {daysLabel(item.workingDaysAgo)} (
-          {format(item.lastContactAt, "dd.MM.yyyy.")})
+          {formatDate(item.lastContactAt)})
         </p>
       </div>
 
@@ -114,7 +134,7 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
               nije evidentiran.
             </p>
             <ul className="divide-y rounded-md border">
-              {queue.followUp.map((item) =>
+              {queue.followUp.slice(0, visible.followUp).map((item) =>
                 row(
                   item,
                   <>
@@ -134,6 +154,7 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
                 ),
               )}
             </ul>
+            {more("followUp")}
           </CardContent>
         </Card>
       )}
@@ -149,7 +170,7 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
               telefonom.
             </p>
             <ul className="divide-y rounded-md border">
-              {queue.call.map((item) =>
+              {queue.call.slice(0, visible.call).map((item) =>
                 row(
                   item,
                   <>
@@ -170,6 +191,7 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
                 ),
               )}
             </ul>
+            {more("call")}
           </CardContent>
         </Card>
       )}

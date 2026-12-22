@@ -1,10 +1,10 @@
 "use client";
 
+import { DiscardDialog } from "@/components/discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -24,6 +24,7 @@ import {
 } from "@/lib/actions/email-admin";
 import { isEmptyHtml } from "@/lib/email/html";
 import { PLACEHOLDER_TOKENS } from "@/lib/email/placeholders";
+import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -45,7 +46,9 @@ export function EmailTemplatesSection({
   const [editing, setEditing] = useState<EmailTemplate | "new" | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const handleDelete = (id: number) => {
+  const handleDelete = (id: number, name: string) => {
+    if (!window.confirm(`Obrisati šablon „${name}”? Ovo ne može da se vrati.`))
+      return;
     startTransition(async () => {
       const result = await deleteEmailTemplate(id);
 
@@ -84,7 +87,7 @@ export function EmailTemplatesSection({
                 className="flex items-start justify-between gap-3 p-3"
               >
                 <div className="min-w-0">
-                  <p className="font-medium">{template.name}</p>
+                  <p className="font-medium break-words">{template.name}</p>
                   <p className="truncate text-sm text-muted-foreground">
                     {template.subject}
                   </p>
@@ -103,7 +106,7 @@ export function EmailTemplatesSection({
                     size="icon"
                     aria-label={`Obriši šablon ${template.name}`}
                     disabled={isPending}
-                    onClick={() => handleDelete(template.id)}
+                    onClick={() => handleDelete(template.id, template.name)}
                   >
                     <Trash2Icon className="size-4" />
                   </Button>
@@ -134,6 +137,14 @@ function TemplateDialog({
   const [body, setBody] = useState(template?.body ?? "");
   const [subject, setSubject] = useState(template?.subject ?? "");
   const [isPending, startTransition] = useTransition();
+  const [discarding, setDiscarding] = useState(false);
+  const dirty =
+    body !== (template?.body ?? "") || subject !== (template?.subject ?? "");
+  useUnsavedChanges(dirty);
+  const requestClose = () => {
+    if (dirty && !isPending) setDiscarding(true);
+    else onClose();
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -157,8 +168,8 @@ function TemplateDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+    <Dialog open onOpenChange={(open) => !open && requestClose()}>
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {template ? "Izmeni šablon" : "Novi šablon"}
@@ -206,16 +217,22 @@ function TemplateDialog({
           </div>
 
           <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                Otkaži
-              </Button>
-            </DialogClose>
+            <Button type="button" variant="outline" onClick={requestClose}>
+              Otkaži
+            </Button>
             <Button type="submit" disabled={isPending || isEmptyHtml(body)}>
               {isPending ? "Čuvanje…" : "Sačuvaj"}
             </Button>
           </DialogFooter>
         </form>
+
+        <DiscardDialog
+          open={discarding}
+          title="Odbaciti izmene šablona?"
+          description="Šablon nije sačuvan. Ako zatvoriš, izmene su izgubljene."
+          onCancel={() => setDiscarding(false)}
+          onConfirm={onClose}
+        />
       </DialogContent>
     </Dialog>
   );

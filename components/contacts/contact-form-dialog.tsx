@@ -133,7 +133,7 @@ export function ContactFormDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>
             {isEdit ? "Izmeni kontakt" : "Novi kontakt"}

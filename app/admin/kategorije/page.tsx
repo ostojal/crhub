@@ -16,6 +16,7 @@ export default async function AdminCategoriesPage() {
         .from("contacts")
         .select("category")
         .not("category", "is", null)
+        .is("deleted_at", null)
         .order("id")
         .range(from, to),
     ),
@@ -30,7 +31,7 @@ export default async function AdminCategoriesPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-8">
+    <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
       <h1 className="mb-1 text-xl font-semibold text-foreground">
         Kategorije kontakata
       </h1>

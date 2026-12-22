@@ -55,15 +55,15 @@ export function StatusPicker({
         aria-label={`Status: ${shown}. Klikni za izmenu.`}
         title="Promeni status"
       >
+        {/* Strelica je u okviru i uvek vidljiva: na telefonu nema prelaska
+            mišem, a ovako kolona nema ni praznog prostora */}
         <StatusBadge
           status={shown}
           pending={pending}
-          className="transition-shadow group-hover/status:shadow-sm"
-        />
-        <ChevronDownIcon
-          aria-hidden
-          className="ml-0.5 size-3 text-muted-foreground opacity-0 transition-opacity group-hover/status:opacity-100 group-focus-visible/status:opacity-100 group-data-[state=open]/status:opacity-100"
-        />
+          className="pr-1.5 transition-shadow group-hover/status:shadow-sm pointer-coarse:py-1.5"
+        >
+          <ChevronDownIcon aria-hidden className="ml-0.5 size-3 opacity-60" />
+        </StatusBadge>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-max">
         <DropdownMenuLabel className="text-xs text-muted-foreground">

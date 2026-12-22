@@ -41,7 +41,7 @@ export default async function CampaignsPage() {
 
   if (error) {
     return (
-      <div className="mx-auto w-full max-w-6xl px-4 py-8">
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
           Greška pri učitavanju kampanja: {error.message}. Proveri da je
           pokrenut db/campaigns.sql.
@@ -109,7 +109,7 @@ export default async function CampaignsPage() {
   }));
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="mb-1 text-xl font-semibold text-foreground">
@@ -136,7 +136,7 @@ export default async function CampaignsPage() {
         </div>
       ) : (
         <>
-          <div className="hidden rounded-md border md:block">
+          <div className="hidden overflow-hidden rounded-md border lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -152,10 +152,10 @@ export default async function CampaignsPage() {
               <TableBody>
                 {rows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="font-medium">
+                    <TableCell className="max-w-80 font-medium whitespace-normal">
                       <Link
                         href={`/kampanje/${row.id}`}
-                        className="hover:underline"
+                        className="break-words hover:underline"
                       >
                         {row.name}
                       </Link>
@@ -187,12 +187,14 @@ export default async function CampaignsPage() {
             </Table>
           </div>
 
-          <div className="space-y-3 md:hidden">
+          <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
             {rows.map((row) => (
               <Link key={row.id} href={`/kampanje/${row.id}`} className="block">
                 <MobileCard>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="font-medium">{row.name}</span>
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <span className="min-w-0 font-medium break-words">
+                      {row.name}
+                    </span>
                     <CampaignStatusBadge status={row.status} />
                   </div>
                   <MobileField label="Leadovi">{row.stats.leads}</MobileField>

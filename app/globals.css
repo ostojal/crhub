@@ -4,6 +4,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@theme {
+  /* Od ove širine sve stavke menija staju u gornju traku; ispod nje je traka
+     sa stranicama na dnu ekrana */
+  --breakpoint-nav: 70rem;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -125,6 +131,20 @@
   }
   html {
     @apply font-sans;
+  }
+  :root {
+    --toast-bottom: 1.5rem;
+    --bottom-nav: 0rem;
+  }
+  /* Donja traka ne sme da prekrije kraj stranice ni obaveštenja */
+  @media (width < 70rem) {
+    :root:has([data-bottom-nav]) {
+      --bottom-nav: calc(3.75rem + env(safe-area-inset-bottom));
+      --toast-bottom: calc(var(--bottom-nav) + 0.75rem);
+    }
+    body {
+      padding-bottom: var(--bottom-nav);
+    }
   }
   /* Tailwind v4 preflight ostavlja cursor: default na dugmadima */
   button:not(:disabled),

@@ -1,307 +1,310 @@
+import { AuditList } from "@/components/audit/audit-list";
+import { CompanyActions } from "@/components/companies/company-actions";
+import { StageBadge } from "@/components/companies/stage-badge";
+import { BlockedBadge } from "@/components/contacts/blocked-badge";
 import { CopyButton } from "@/components/copy-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { MobileCard, MobileField } from "@/components/ui/mobile-list";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { findBlocked } from "@/lib/campaigns/blocklist";
+import { stageFromStatuses } from "@/lib/companies/load";
+import { formatMoney, STAGE_LABELS } from "@/lib/companies/stages";
 import { NOT_NOTE_FILTER } from "@/lib/constants";
 import { requireRole } from "@/lib/dal";
+import { plural } from "@/lib/dates";
+import type { CommunicationStatus } from "@/lib/database.types";
 import { getPendingEmailContactIds } from "@/lib/email/status";
-import { formatPhoneNumber } from "@/lib/format";
+import { formatPhoneNumber, phoneHref } from "@/lib/format";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
-import { ArrowLeftIcon, CheckIcon } from "lucide-react";
+import { getTeamNames } from "@/lib/team";
+import { escapeLike } from "@/lib/validate";
+import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 
-type CompanyContact = {
-  id: number;
-  first_name: string | null;
-  last_name: string | null;
-  job_title: string | null;
-  email: string | null;
-  phone: string | null;
-  mobile_phone: string | null;
-  city: string | null;
-  contact_status: {
-    communication_status: string | null;
-    interest_tag: string | null;
-  }[];
-  assignments: { users: { full_name: string | null } | null }[];
-  interactions: { count: number }[];
-};
+function companyName(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    // Ručno otkucan "%" u adresi
+    return raw.trim();
+  }
+}
+
+// Naziv u adresi se poredi bez obzira na velika slova i razmake na krajevima,
+// isto kao u bazi
+const findCompany = cache(async (raw: string) => {
+  const name = companyName(raw);
+  if (!name) return null;
+  const { data } = await createClient()
+    .from("companies")
+    .select("id, name, website, city, notes")
+    .ilike("name", escapeLike(name))
+    .limit(1)
+    .maybeSingle();
+  return data;
+});
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ company: string }>;
+}): Promise<Metadata> {
+  return { title: companyName((await params).company) };
+}
 
 export default async function CompanyPage({
   params,
 }: {
   params: Promise<{ company: string }>;
 }) {
-  const { company: rawCompany } = await params;
-  const company = decodeURIComponent(rawCompany);
+  const me = await requireRole("admin", "editor");
+  const project = await requireActiveProject();
+  const company = await findCompany((await params).company);
+  if (!company) notFound();
 
   const supabase = createClient();
+  const [{ data, error }, { data: partnership }, { data: audit }, names] =
+    await Promise.all([
+      // Status, dodela i istorija se čitaju samo za aktivan projekat
+      supabase
+        .from("contacts")
+        .select(
+          "id, first_name, last_name, job_title, email, phone, mobile_phone, city, contact_status(communication_status, interest_tag, updated_at), assignments(users(full_name, email)), interactions(count)",
+        )
+        .eq("company_id", company.id)
+        .is("deleted_at", null)
+        .eq("contact_status.project_id", project.id)
+        .eq("assignments.project_id", project.id)
+        .eq("interactions.project_id", project.id)
+        // Beleške se ne broje u "Kontaktiran"
+        .or(NOT_NOTE_FILTER, { referencedTable: "interactions" })
+        .order("updated_at", {
+          referencedTable: "contact_status",
+          ascending: false,
+        })
+        .order("last_name")
+        .order("first_name")
+        .order("id"),
+      supabase
+        .from("partnerships")
+        .select("stage, value, currency, notes")
+        .eq("project_id", project.id)
+        .eq("company_id", company.id)
+        .maybeSingle(),
+      supabase
+        .from("audit_log")
+        .select("id, action, actor, subject, details, created_at, contact_id")
+        .eq("company_id", company.id)
+        .or(`project_id.is.null,project_id.eq.${project.id}`)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(20),
+      getTeamNames(supabase),
+    ]);
+  if (error) throw new Error(error.message);
 
-  // Status, dodela i istorija se čitaju samo za aktivan projekat
-  const project = await requireActiveProject();
+  const contacts = data.map((contact) => {
+    const count = contact.interactions[0] as unknown as
+      { count: number } | undefined;
+    return {
+      ...contact,
+      name:
+        [contact.first_name, contact.last_name].filter(Boolean).join(" ") ||
+        contact.email ||
+        "Bez imena",
+      status: (contact.contact_status[0]?.communication_status ??
+        null) as CommunicationStatus | null,
+      tag: contact.contact_status[0]?.interest_tag ?? null,
+      assignee:
+        contact.assignments[0]?.users?.full_name ||
+        contact.assignments[0]?.users?.email ||
+        null,
+      interactionCount: count?.count ?? 0,
+    };
+  });
 
-  // Provera uloge i upit idu istim kruženjem do baze; kad uloga ne odgovara,
-  // requireRole preusmerava i dohvaćeni redovi se nikad ne prikažu
-  const [, { data, error }] = await Promise.all([
-    requireRole("admin", "editor"),
-    supabase
-      .from("contacts")
-      .select(
-        "id, first_name, last_name, job_title, email, phone, mobile_phone, city, contact_status(communication_status, interest_tag, updated_at), assignments(users(full_name)), interactions(count)",
-      )
-      .eq("company", company)
-      .eq("contact_status.project_id", project.id)
-      .eq("assignments.project_id", project.id)
-      .eq("interactions.project_id", project.id)
-      // Beleške se ne broje u "Kontaktiran" — filter ide nad ugnežđenim
-      // redovima, pa i count broji samo stvarna kontaktiranja
-      .or(NOT_NOTE_FILTER, { referencedTable: "interactions" })
-      .order("updated_at", {
-        referencedTable: "contact_status",
-        ascending: false,
-      })
-      .order("last_name", { ascending: true })
-      .order("first_name", { ascending: true }),
+  const [pendingEmail, blocked] = await Promise.all([
+    getPendingEmailContactIds(
+      supabase,
+      project.id,
+      contacts.map((contact) => contact.id),
+    ),
+    findBlocked(
+      supabase,
+      contacts.map((contact) => contact.email),
+    ),
   ]);
-
-  if (error) {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <p className="text-sm text-red-500">
-          Greška pri učitavanju firme: {error.message}
-        </p>
-      </div>
-    );
-  }
-
-  const contacts = (data ?? []) as unknown as CompanyContact[];
-  if (contacts.length === 0) notFound();
-
-  // Kontakti sa mejlom koji čeka slanje — status im piše "Zakazano"
-  const pendingEmail = await getPendingEmailContactIds(
-    supabase,
-    project.id,
-    contacts.map((contact) => contact.id),
-  );
-
-  const contactedCount = contacts.filter(
-    (contact) => (contact.interactions[0]?.count ?? 0) > 0,
-  ).length;
-
-  // "Prihvaćeno" na bilo kom kontaktu = firma je prihvatila partnerstvo
-  const accepted = contacts.some(
-    (contact) =>
-      contact.contact_status[0]?.communication_status === "Prihvaćeno",
-  );
+  const contacted = contacts.filter((c) => c.interactionCount > 0).length;
+  const suggested = stageFromStatuses(contacts.map((c) => c.status));
+  const value = partnership?.value == null ? null : Number(partnership.value);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8">
+    <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
       <Link
-        href="/contacts"
+        href="/firme"
         className="mb-4 inline-flex items-center gap-1 text-sm text-foreground/60 hover:text-foreground"
       >
         <ArrowLeftIcon className="size-4" />
-        Kontakti
+        Firme
       </Link>
 
-      <div className="mb-6 flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold text-foreground">{company}</h1>
-        {accepted ? (
-          <Badge>
-            <CheckIcon data-icon="inline-start" />
-            Prihvatili partnerstvo
-          </Badge>
-        ) : (
-          <Badge variant="outline">Partnerstvo nije prihvaćeno</Badge>
-        )}
-      </div>
-
-      <p className="mb-6 text-sm text-foreground/60">
-        Projekat {project.name} · Kontakata: {contacts.length} · Kontaktirano:{" "}
-        {contactedCount} od {contacts.length}
-      </p>
-
-      <div className="space-y-3 md:hidden">
-        {contacts.map((contact) => {
-          const name =
-            [contact.first_name, contact.last_name].filter(Boolean).join(" ") ||
-            "—";
-          const phoneRaw = contact.phone ?? contact.mobile_phone;
-          const status = contact.contact_status[0] ?? null;
-          const interactionsCount = contact.interactions[0]?.count ?? 0;
-          const assigneeName = contact.assignments[0]?.users?.full_name ?? null;
-
-          return (
-            <MobileCard key={contact.id} className="space-y-2">
-              <Link
-                href={`/contacts/${contact.id}`}
-                className="font-medium underline-offset-4 hover:underline"
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold break-words text-foreground">
+            {company.name}
+          </h1>
+          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-foreground/60">
+            {company.city && <span>{company.city}</span>}
+            {company.website && (
+              <a
+                href={company.website}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 break-all underline-offset-4 hover:underline"
               >
-                {name}
-              </Link>
-              <div className="space-y-0.5 border-t pt-2">
-                {contact.job_title && (
-                  <MobileField label="Pozicija">
-                    {contact.job_title}
-                  </MobileField>
-                )}
-                {contact.city && (
-                  <MobileField label="Grad">{contact.city}</MobileField>
-                )}
-                {phoneRaw && (
-                  <MobileField label="Telefon">
-                    <span className="inline-flex items-center gap-1">
-                      {formatPhoneNumber(phoneRaw)}
-                      <CopyButton value={phoneRaw} label="Telefon" />
-                    </span>
-                  </MobileField>
-                )}
-                {contact.email && (
-                  <MobileField label="Email">
-                    <span className="inline-flex items-center gap-1">
-                      {contact.email}
-                      <CopyButton value={contact.email} label="Email" />
-                    </span>
-                  </MobileField>
-                )}
-                <MobileField label="Status">
-                  <span className="inline-flex flex-wrap justify-end gap-1">
-                    <StatusBadge
-                      status={status?.communication_status}
-                      pending={pendingEmail.has(contact.id)}
-                    />
-                    {status?.interest_tag && (
-                      <Badge variant="outline">{status.interest_tag}</Badge>
-                    )}
-                  </span>
-                </MobileField>
-                <MobileField label="Kontaktiran">
-                  {interactionsCount > 0 ? (
-                    <span className="inline-flex items-center gap-1">
-                      <CheckIcon className="size-4 text-primary" />
-                      Da ({interactionsCount})
-                    </span>
-                  ) : (
-                    "Ne"
+                {new URL(company.website).hostname}
+                <ExternalLinkIcon className="size-3.5" aria-hidden />
+              </a>
+            )}
+            <span>
+              kontaktirano {contacted} od {contacts.length}
+            </span>
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <Badge variant="outline">{project.name}</Badge>
+            {partnership ? (
+              <StageBadge stage={partnership.stage} />
+            ) : (
+              <span className="text-muted-foreground">
+                Nije na tabli partnerstava
+                {suggested &&
+                  `. Po statusu kontakata: ${STAGE_LABELS[suggested]}`}
+              </span>
+            )}
+            {value !== null && partnership && (
+              <span className="text-base font-semibold tabular-nums">
+                {formatMoney(value, partnership.currency)}
+              </span>
+            )}
+          </div>
+        </div>
+        <CompanyActions
+          projectId={project.id}
+          company={company}
+          partnership={partnership ? { ...partnership, value } : null}
+          isAdmin={me.role === "admin"}
+        />
+      </div>
+
+      {(partnership?.notes || company.notes) && (
+        <div className="mb-6 space-y-3 rounded-xl bg-muted/50 p-4 text-sm">
+          {partnership?.notes && (
+            <div>
+              <h2 className="font-medium">Partnerstvo</h2>
+              <p className="break-words whitespace-pre-wrap">
+                {partnership.notes}
+              </p>
+            </div>
+          )}
+          {company.notes && (
+            <div>
+              <h2 className="font-medium">O firmi</h2>
+              <p className="break-words whitespace-pre-wrap">{company.notes}</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      <h2 className="mb-3 font-medium">Kontakti ({contacts.length})</h2>
+      {contacts.length === 0 ? (
+        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+          Firma nema nijedan kontakt.
+        </p>
+      ) : (
+        <ul className="grid gap-3 md:grid-cols-2">
+          {contacts.map((contact) => {
+            const phone = contact.mobile_phone || contact.phone;
+            const href = phoneHref(phone);
+            return (
+              <li
+                key={contact.id}
+                className="min-w-0 space-y-2 rounded-xl border bg-card p-3 text-sm"
+              >
+                <div>
+                  <Link
+                    href={`/contacts/${contact.id}`}
+                    className="font-medium break-words underline-offset-4 hover:underline"
+                  >
+                    {contact.name}
+                  </Link>
+                  {(contact.job_title || contact.city) && (
+                    <p className="break-words text-muted-foreground">
+                      {[contact.job_title, contact.city]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   )}
-                </MobileField>
-                {assigneeName && (
-                  <MobileField label="Dodeljen">{assigneeName}</MobileField>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <StatusBadge
+                    status={contact.status}
+                    pending={pendingEmail.has(contact.id)}
+                  />
+                  {contact.tag && (
+                    <Badge variant="outline">{contact.tag}</Badge>
+                  )}
+                  <BlockedBadge
+                    reason={
+                      blocked.get(contact.email?.trim().toLowerCase() ?? "")
+                        ?.reason
+                    }
+                  />
+                </div>
+                {contact.email && (
+                  <p className="flex items-center gap-1">
+                    <span className="min-w-0 break-all">{contact.email}</span>
+                    <CopyButton value={contact.email} label="Email" />
+                  </p>
                 )}
-              </div>
-            </MobileCard>
-          );
-        })}
-      </div>
-
-      <div className="hidden overflow-hidden rounded-md border md:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="px-4">Ime i prezime</TableHead>
-              <TableHead className="px-4">Pozicija</TableHead>
-              <TableHead className="px-4">Grad</TableHead>
-              <TableHead className="px-4">Telefon</TableHead>
-              <TableHead className="px-4">Email</TableHead>
-              <TableHead className="px-4">Status</TableHead>
-              <TableHead className="px-4">Kontaktiran</TableHead>
-              <TableHead className="px-4">Dodeljen</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {contacts.map((contact) => {
-              const name =
-                [contact.first_name, contact.last_name]
-                  .filter(Boolean)
-                  .join(" ") || "—";
-              const phoneRaw = contact.phone ?? contact.mobile_phone;
-              const status = contact.contact_status[0] ?? null;
-              const interactionsCount = contact.interactions[0]?.count ?? 0;
-              const assigneeName =
-                contact.assignments[0]?.users?.full_name ?? null;
-
-              return (
-                <TableRow key={contact.id}>
-                  <TableCell className="px-4">
-                    <Link
-                      href={`/contacts/${contact.id}`}
-                      className="font-medium underline-offset-4 hover:underline"
-                    >
-                      {name}
-                    </Link>
-                  </TableCell>
-                  <TableCell className="px-4">
-                    {contact.job_title || (
-                      <span className="text-muted-foreground">-</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="px-4">
-                    {contact.city || (
-                      <span className="text-muted-foreground">-</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="px-4">
-                    <div className="flex items-center gap-1">
-                      {formatPhoneNumber(phoneRaw) || (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                      {phoneRaw && (
-                        <CopyButton value={phoneRaw} label="Telefon" />
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="px-4">
-                    <div className="flex items-center gap-1">
-                      {contact.email || (
-                        <span className="text-muted-foreground">-</span>
-                      )}
-                      {contact.email && (
-                        <CopyButton value={contact.email} label="Email" />
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="px-4">
-                    <div className="flex flex-wrap gap-1">
-                      <StatusBadge
-                        status={status?.communication_status}
-                        pending={pendingEmail.has(contact.id)}
-                      />
-                      {status?.interest_tag && (
-                        <Badge variant="outline">{status.interest_tag}</Badge>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell className="px-4">
-                    {interactionsCount > 0 ? (
-                      <span className="inline-flex items-center gap-1">
-                        <CheckIcon className="size-4 text-primary" />
-                        Da ({interactionsCount})
-                      </span>
+                {phone && (
+                  <p className="flex items-center gap-1">
+                    {href ? (
+                      <a
+                        href={href}
+                        className="underline-offset-4 hover:underline"
+                      >
+                        {formatPhoneNumber(phone)}
+                      </a>
                     ) : (
-                      <span className="text-muted-foreground">Ne</span>
+                      formatPhoneNumber(phone)
                     )}
-                  </TableCell>
-                  <TableCell className="px-4">
-                    {assigneeName || (
-                      <span className="text-muted-foreground">-</span>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+                    <CopyButton value={phone} label="Telefon" />
+                  </p>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {contact.interactionCount > 0
+                    ? `Kontaktiran ${contact.interactionCount} ${plural(contact.interactionCount, "put", "puta", "puta")}`
+                    : "Nije kontaktiran"}
+                  {contact.assignee && ` · Dodeljen: ${contact.assignee}`}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <Card className="mt-6">
+        <CardHeader>
+          <CardTitle>Istorija izmena</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <AuditList entries={audit ?? []} names={names} />
+        </CardContent>
+      </Card>
     </div>
   );
 }
