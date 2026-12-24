@@ -5,6 +5,7 @@ import { sendFromAccount } from "@/lib/campaigns/accounts";
 import { loadBlocklist } from "@/lib/campaigns/blocklist";
 import {
   CLOSED_CONTACT_STATUSES,
+  LEAD_STATUSES,
   MAX_CAMPAIGN_DAILY_LIMIT,
   MAX_DELAY_DAYS,
   MAX_IMPORT_ROWS,
@@ -13,6 +14,7 @@ import {
   MAX_SUBJECT_CHARS,
   MAX_VARIANTS,
 } from "@/lib/campaigns/constants";
+import { leadSearchTerm } from "@/lib/campaigns/lead-search";
 import {
   launchBlockers,
   runPreflight,
@@ -918,6 +920,36 @@ export async function importCampaignLeads(
     return { ok: true, added, created, skipped, invalid };
   } catch {
     return { ok: false, error: "Greška pri dodavanju leadova." };
+  }
+}
+
+// ID-jevi svih leadova koji odgovaraju filteru, sa svih strana ("Izaberi sve")
+export async function getCampaignLeadIds(
+  id: number,
+  filter: { status: LeadStatus | null; search: string },
+): Promise<{ ok: true; ids: number[] } | { ok: false; error: string }> {
+  const access = await campaignAccess(id);
+  if (!access.ok) return access;
+
+  const status = filter.status;
+  if (status !== null && !isOneOf(status, LEAD_STATUSES)) {
+    return { ok: false, error: "Nepoznat status leada." };
+  }
+  const term = leadSearchTerm(String(filter.search ?? ""));
+
+  try {
+    const rows = await fetchAll((from, to) => {
+      let query = access.supabase
+        .from("campaign_leads")
+        .select("id")
+        .eq("campaign_id", id);
+      if (status) query = query.eq("status", status);
+      if (term) query = query.ilike("email", `%${term}%`);
+      return query.order("id").range(from, to);
+    });
+    return { ok: true, ids: rows.map((row) => row.id) };
+  } catch {
+    return { ok: false, error: "Greška pri čitanju leadova." };
   }
 }
 

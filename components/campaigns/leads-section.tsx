@@ -42,6 +42,7 @@ import {
 import {
   addContactsToCampaign,
   countContactsForCampaign,
+  getCampaignLeadIds,
   importCampaignLeads,
   updateCampaignLeads,
   type ContactFilter,
@@ -179,21 +180,40 @@ export function LeadsSection({
 
   // Izbor je po ID-u leada i ostaje kad se promeni strana ili filter
   const selectedHere = leads.filter((l) => selected.has(l.id)).length;
-  const allSelected = leads.length > 0 && selectedHere === leads.length;
+  const allSelected =
+    leads.length > 0 && selectedHere === leads.length && selected.size >= total;
+
+  // "Izaberi sve" važi za sve strane trenutnog filtera, ne samo za prikazanu
+  const toggleAll = (on: boolean) =>
+    startTransition(async () => {
+      let ids = leads.map((lead) => lead.id);
+      if (total > leads.length) {
+        const result = await getCampaignLeadIds(campaignId, {
+          status: statusFilter,
+          search,
+        });
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
+        ids = result.ids;
+      }
+      setSelected((current) => {
+        const next = new Set(current);
+        for (const id of ids) {
+          if (on) next.add(id);
+          else next.delete(id);
+        }
+        return next;
+      });
+    });
+
   const selectAll = (
     <Checkbox
-      aria-label="Izaberi sve na stranici"
+      aria-label={`Izaberi sve leadove (${total})`}
       checked={allSelected || (selectedHere > 0 && "indeterminate")}
-      onCheckedChange={(v) =>
-        setSelected((current) => {
-          const next = new Set(current);
-          for (const lead of leads) {
-            if (v === true) next.add(lead.id);
-            else next.delete(lead.id);
-          }
-          return next;
-        })
-      }
+      disabled={isPending}
+      onCheckedChange={(v) => toggleAll(v === true)}
     />
   );
 
@@ -398,7 +418,7 @@ export function LeadsSection({
           <div className="space-y-2 lg:hidden">
             <label className="flex min-h-9 cursor-pointer items-center gap-3 px-3 text-sm text-muted-foreground">
               {selectAll}
-              Izaberi sve na strani ({leads.length})
+              Izaberi sve ({total})
             </label>
             {leads.map((lead) => (
               <MobileCard key={lead.id}>

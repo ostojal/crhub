@@ -10,6 +10,7 @@ import { LEAD_STATUSES } from "@/lib/campaigns/constants";
 import { canReadInbox, effectiveDailyLimit } from "@/lib/campaigns/accounts";
 import { getContactCategories } from "@/lib/categories";
 import { forecastCampaign } from "@/lib/campaigns/forecast";
+import { leadSearchTerm } from "@/lib/campaigns/lead-search";
 import { nextWindowStart } from "@/lib/campaigns/time";
 import { requireRole } from "@/lib/dal";
 import type { CampaignRow, LeadStatus } from "@/lib/database.types";
@@ -358,10 +359,7 @@ async function LeadsTab({
     .range((page - 1) * LEADS_PAGE_SIZE, page * LEADS_PAGE_SIZE - 1);
 
   if (statusFilter) query = query.eq("status", statusFilter);
-  const term = search
-    .trim()
-    .toLowerCase()
-    .replace(/[%_,()\\]/g, "");
+  const term = leadSearchTerm(search);
   if (term) query = query.ilike("email", `%${term}%`);
 
   const [{ data: leads, count, error }, statusCounts, { count: stepCount }] =
