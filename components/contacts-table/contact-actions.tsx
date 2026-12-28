@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import {
   CopyIcon,
   EditIcon,
@@ -63,6 +64,7 @@ export function ContactActions({
   handlers: ContactActionHandlers;
 }) {
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
   const isAdmin = viewer === "admin";
 
   const handleUnassign = () => {

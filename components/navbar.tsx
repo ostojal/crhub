@@ -28,6 +28,8 @@ export default async function Navbar() {
 
   if (!session?.user) return null;
 
+  // Projekat ne zavisi od korisnika, pa njegov upit kreće istovremeno
+  void getActiveProject();
   const user = await getCurrentUser();
   const links = user ? NAV_LINKS[user.role] : [];
 

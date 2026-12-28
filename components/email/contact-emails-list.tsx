@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { EmailPreviewDialog } from "@/components/email/email-preview-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ const STATUS_VARIANT: Record<
 export function ContactEmailsList({ emails }: { emails: ContactEmailItem[] }) {
   const [preview, setPreview] = useState<LoadedEmail | null>(null);
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   if (emails.length === 0) {
     return (

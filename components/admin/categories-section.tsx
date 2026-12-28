@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { CATEGORY_STYLES, CategoryBadge } from "@/components/category-badge";
 import {
   AlertDialog,
@@ -268,6 +269,7 @@ export function CategoriesSection({
                 </Button>
               </DialogClose>
               <Button type="submit" disabled={isPending || !editLabel.trim()}>
+                {isPending && <Spinner data-icon="inline-start" />}
                 {isPending ? "Čuvanje…" : "Sačuvaj"}
               </Button>
             </DialogFooter>

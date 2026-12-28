@@ -56,25 +56,15 @@ export async function loadLeadFollowUp(
 ): Promise<LeadFollowUp | null> {
   const { data: lead } = await supabase
     .from("campaign_leads")
-    .select("id, campaign_id, status, next_step, next_send_at")
+    .select(
+      "id, campaign_id, status, next_step, next_send_at, campaigns(status, timezone, send_days, window_start, window_end, campaign_steps(count))",
+    )
     .eq("id", leadId)
     .maybeSingle();
-  if (!lead) return null;
+  const campaign = lead?.campaigns;
+  if (!lead || !campaign) return null;
 
-  const [{ data: campaign }, { count }] = await Promise.all([
-    supabase
-      .from("campaigns")
-      .select("status, timezone, send_days, window_start, window_end")
-      .eq("id", lead.campaign_id)
-      .maybeSingle(),
-    supabase
-      .from("campaign_steps")
-      .select("id", { count: "exact", head: true })
-      .eq("campaign_id", lead.campaign_id),
-  ]);
-  if (!campaign) return null;
-
-  const totalSteps = count ?? 0;
+  const totalSteps = campaign.campaign_steps[0]?.count ?? 0;
   const stepsLeft = lead.next_step <= totalSteps;
   const campaignActive = campaign.status === "active";
 

@@ -1,4 +1,5 @@
 import { ThemeProvider } from "@/components/theme-provider";
+import { ProgressBar } from "@/components/progress-bar";
 import { Toaster } from "@/components/ui/sonner";
 import { APP_NAME } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -6,6 +7,7 @@ import type { Metadata, Viewport } from "next";
 import { SessionProvider } from "next-auth/react";
 import { Roboto, Roboto_Slab } from "next/font/google";
 import { headers } from "next/headers";
+import { Suspense } from "react";
 import Navbar from "../components/navbar";
 import "./globals.css";
 
@@ -88,6 +90,9 @@ export default async function RootLayout({
             >
               Preskoči na sadržaj
             </a>
+            <Suspense fallback={null}>
+              <ProgressBar />
+            </Suspense>
             <Navbar />
             <div
               id="sadrzaj"

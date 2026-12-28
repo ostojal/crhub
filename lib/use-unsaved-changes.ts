@@ -9,12 +9,21 @@ export const UNSAVED_TEXT =
 // nema u svim verzijama biblioteke
 type NavigateEventLike = Event & { navigationType?: string };
 
+let dirtyCount = 0;
+
+// Osvežavanje u pozadini (components/refresh-button.tsx) se preskače dok neko
+// ima započet tekst
+export function hasUnsavedChanges(): boolean {
+  return dirtyCount > 0;
+}
+
 // Pita pre gubitka nesačuvanih izmena: osvežavanje i zatvaranje taba, klik na
 // link u aplikaciji i dugme "nazad". Zatvaranje dijaloga čuva onaj ko ga
 // otvara (vidi DiscardDialog).
 export function useUnsavedChanges(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
+    dirtyCount += 1;
     // Link je već potvrđen; ne pitaj i drugi put za isto
     let allowed = false;
 
@@ -67,6 +76,7 @@ export function useUnsavedChanges(dirty: boolean) {
     window.addEventListener("click", onClick, true);
     navigation?.addEventListener("navigate", onNavigate);
     return () => {
+      dirtyCount -= 1;
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("click", onClick, true);
       navigation?.removeEventListener("navigate", onNavigate);

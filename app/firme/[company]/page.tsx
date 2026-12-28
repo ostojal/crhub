@@ -61,9 +61,12 @@ export default async function CompanyPage({
 }: {
   params: Promise<{ company: string }>;
 }) {
+  const { company: rawName } = await params;
+  // Firma ne zavisi od korisnika i projekta, pa se učitava uz njih
+  void findCompany(rawName);
   const me = await requireRole("admin", "editor");
   const project = await requireActiveProject();
-  const company = await findCompany((await params).company);
+  const company = await findCompany(rawName);
   if (!company) notFound();
 
   const supabase = createClient();

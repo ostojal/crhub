@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { updateEmailSignature } from "@/lib/actions/emails";
@@ -57,6 +58,7 @@ export function SignatureCard({ signature }: { signature: string | null }) {
 
         <div className="flex items-center gap-3">
           <Button size="sm" onClick={handleSave} disabled={isPending}>
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Čuvanje…" : "Sačuvaj potpis"}
           </Button>
           {dirty && (

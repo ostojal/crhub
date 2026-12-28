@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -364,6 +365,7 @@ export function MxCheckDialog({ onClose }: { onClose: () => void }) {
           </Button>
           {!contacts ? (
             <Button onClick={run} disabled={busy}>
+              {progress && <Spinner data-icon="inline-start" />}
               {progress ? "Proveravam…" : "Pokreni proveru"}
             </Button>
           ) : (

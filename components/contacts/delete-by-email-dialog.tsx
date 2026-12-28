@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -195,6 +196,7 @@ export function DeleteByEmailDialog({
             </Button>
           ) : (
             <Button onClick={search} disabled={busy || emails.length === 0}>
+              {isSearching && <Spinner data-icon="inline-start" />}
               {isSearching ? "Tražim…" : "Pronađi kontakte"}
             </Button>
           )}

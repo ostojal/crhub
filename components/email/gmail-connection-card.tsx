@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { disconnectGmail } from "@/lib/actions/emails";
@@ -48,6 +49,7 @@ export function GmailConnectionCard({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   // Ishod OAuth toka stiže kao ?gmail=... iz callback route handlera
   const result = searchParams.get("gmail");

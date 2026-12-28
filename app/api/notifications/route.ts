@@ -12,13 +12,15 @@ const LIMIT = 30;
 
 // Zvonce u zaglavlju ga zove povremeno, dok je kartica otvorena
 export async function GET() {
-  const me = await getCurrentUser();
+  const [me, project] = await Promise.all([
+    getCurrentUser(),
+    getActiveProject(),
+  ]);
   if (!me) return Response.json({ error: "unauthorized" }, { status: 401 });
 
   const supabase = createClient();
   // Isto pravilo kao na strani Inbox: korisnik vidi samo svoje
   const countInbox = async () => {
-    const project = await getActiveProject();
     if (!project) return 0;
     let query = supabase
       .from("inbox_messages")

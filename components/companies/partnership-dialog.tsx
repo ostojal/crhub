@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -211,6 +212,7 @@ export function PartnershipDialog({
             form="partnership-form"
             disabled={isPending || amount === undefined}
           >
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending
               ? "Čuvanje…"
               : partnership

@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { ContactNames } from "@/components/contact-names";
 import { Button } from "@/components/ui/button";
 import {
@@ -128,6 +129,7 @@ export function EditStatusDialog({
             </Button>
           </DialogClose>
           <Button onClick={handleSubmit} disabled={isPending}>
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Čuvanje..." : "Sačuvaj"}
           </Button>
         </DialogFooter>

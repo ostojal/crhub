@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -52,6 +53,7 @@ export function InteractionsList({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   if (interactions.length === 0) {
     return (

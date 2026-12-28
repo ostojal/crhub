@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -45,6 +46,7 @@ export function ContactToolsMenu({ onImport }: { onImport: () => void }) {
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" disabled={isExporting}>
+            {isExporting && <Spinner data-icon="inline-start" />}
             {isExporting ? "Izvoz…" : "Alati"}
             <ChevronDownIcon data-icon="inline-end" />
           </Button>

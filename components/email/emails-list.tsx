@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MobileCard, MobileField } from "@/components/ui/mobile-list";
@@ -57,6 +58,7 @@ function whenLabel(email: EmailListItem): string {
 export function EmailsList({ emails }: { emails: EmailListItem[] }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
   const [preview, setPreview] = useState<LoadedEmail | null>(null);
   const [draft, setDraft] = useState<LoadedEmail | null>(null);
 

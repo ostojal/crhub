@@ -5,6 +5,8 @@ import { LeadsSection } from "@/components/campaigns/leads-section";
 import { SequenceEditor } from "@/components/campaigns/sequence-editor";
 import { CampaignStatusBadge } from "@/components/campaigns/status-badges";
 import { LinkPending } from "@/components/link-pending";
+import { PageRefresh } from "@/components/page-refresh";
+import { SectionLoading } from "@/components/ui/page-loading";
 import { COMMUNICATION_STATUSES } from "@/lib/constants";
 import { LEAD_STATUSES } from "@/lib/campaigns/constants";
 import { canReadInbox, effectiveDailyLimit } from "@/lib/campaigns/accounts";
@@ -24,6 +26,7 @@ import { isOneOf } from "@/lib/validate";
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
 
 const TABS = [
   { key: "pregled", label: "Pregled" },
@@ -56,9 +59,6 @@ export default async function CampaignPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireRole("admin", "editor");
-  const project = await requireActiveProject();
-
   const { id: rawId } = await params;
   const id = Number(rawId);
   if (!Number.isInteger(id) || id <= 0) notFound();
@@ -69,12 +69,13 @@ export default async function CampaignPage({
     return typeof value === "string" ? value : undefined;
   };
 
-  const supabase = createClient();
-  const { data: campaign } = await supabase
-    .from("campaigns")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle();
+  // Provera uloge i kampanja idu istim kruženjem do baze. Bez uloge requireRole
+  // preusmerava, pa render ne stigne do dohvaćenog reda.
+  const [, { data: campaign }] = await Promise.all([
+    requireRole("admin", "editor"),
+    createClient().from("campaigns").select("*").eq("id", id).maybeSingle(),
+  ]);
+  const project = await requireActiveProject();
 
   if (!campaign || campaign.project_id !== project.id) notFound();
 
@@ -111,7 +112,12 @@ export default async function CampaignPage({
             </p>
           )}
         </div>
-        <CampaignActions id={campaign.id} status={campaign.status} />
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Niz i podešavanja menja samo korisnik, pa se tamo ništa ne
+              osvežava dok radi */}
+          <PageRefresh auto={tab === "pregled" || tab === "leadovi"} />
+          <CampaignActions id={campaign.id} status={campaign.status} />
+        </div>
       </div>
 
       <nav className="-mx-4 mb-6 flex gap-1 overflow-x-auto border-b px-4">
@@ -132,19 +138,22 @@ export default async function CampaignPage({
         ))}
       </nav>
 
-      {tab === "pregled" && <OverviewTab campaign={campaign} />}
-      {tab === "sekvenca" && (
-        <SequenceTab campaignId={campaign.id} textOnly={campaign.text_only} />
-      )}
-      {tab === "leadovi" && (
-        <LeadsTab
-          campaignId={campaign.id}
-          status={param("status")}
-          search={param("q") ?? ""}
-          page={pageParam(query)}
-        />
-      )}
-      {tab === "podesavanja" && <SettingsTab campaignId={campaign.id} />}
+      {/* Zaglavlje i kartice se vide odmah, a sadržaj kartice stiže za njima */}
+      <Suspense key={tab} fallback={<SectionLoading />}>
+        {tab === "pregled" && <OverviewTab campaign={campaign} />}
+        {tab === "sekvenca" && (
+          <SequenceTab campaignId={campaign.id} textOnly={campaign.text_only} />
+        )}
+        {tab === "leadovi" && (
+          <LeadsTab
+            campaignId={campaign.id}
+            status={param("status")}
+            search={param("q") ?? ""}
+            page={pageParam(query)}
+          />
+        )}
+        {tab === "podesavanja" && <SettingsTab campaignId={campaign.id} />}
+      </Suspense>
     </div>
   );
 }
@@ -371,24 +380,29 @@ async function LeadsTab({
   const term = leadSearchTerm(search);
   if (term) query = query.ilike("email", `%${term}%`);
 
-  const [{ data: leads, count, error }, statusCounts, { count: stepCount }] =
-    await Promise.all([
-      query,
-      Promise.all(
-        LEAD_STATUSES.map(async (s) => {
-          const { count: n } = await supabase
-            .from("campaign_leads")
-            .select("id", { count: "exact", head: true })
-            .eq("campaign_id", campaignId)
-            .eq("status", s);
-          return [s, n ?? 0] as const;
-        }),
-      ),
-      supabase
-        .from("campaign_steps")
-        .select("id", { count: "exact", head: true })
-        .eq("campaign_id", campaignId),
-    ]);
+  const [
+    { data: leads, count, error },
+    statusCounts,
+    { count: stepCount },
+    categories,
+  ] = await Promise.all([
+    query,
+    Promise.all(
+      LEAD_STATUSES.map(async (s) => {
+        const { count: n } = await supabase
+          .from("campaign_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("campaign_id", campaignId)
+          .eq("status", s);
+        return [s, n ?? 0] as const;
+      }),
+    ),
+    supabase
+      .from("campaign_steps")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId),
+    getContactCategories(),
+  ]);
 
   // Strana van opsega (stari link, uklonjeni leadovi) → prva
   if (page > 1 && (error?.code === "PGRST103" || leads?.length === 0)) {
@@ -432,7 +446,7 @@ async function LeadsTab({
       pageSize={LEADS_PAGE_SIZE}
       statusFilter={statusFilter}
       search={search}
-      categories={(await getContactCategories()).map((c) => ({
+      categories={categories.map((c) => ({
         value: c.value,
         label: c.label,
       }))}

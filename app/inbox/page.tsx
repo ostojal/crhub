@@ -7,6 +7,7 @@ import {
 import { InboxFilters } from "@/components/inbox/inbox-filters";
 import { InboxShortcuts } from "@/components/inbox/inbox-shortcuts";
 import { LinkPending } from "@/components/link-pending";
+import { PageRefresh } from "@/components/page-refresh";
 import { Badge } from "@/components/ui/badge";
 import {
   INBOX_KIND_LABELS,
@@ -170,15 +171,18 @@ export default async function InboxPage({
           se vraćaju uz „Nazad na listu” */}
       <div
         className={cn(
-          "mb-4 flex flex-wrap items-baseline justify-between gap-2",
+          "mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2",
           detail && "max-md:hidden",
         )}
       >
-        <h1 className="text-xl font-semibold text-foreground">Inbox</h1>
-        <p className="text-sm text-muted-foreground">
-          Odgovori na kampanje i na mejlove poslate iz aplikacije. Proverava se
-          automatski na svakih 5 minuta.
-        </p>
+        <div className="min-w-0">
+          <h1 className="mb-1 text-xl font-semibold text-foreground">Inbox</h1>
+          <p className="text-sm text-muted-foreground">
+            Odgovori na kampanje i na mejlove poslate iz aplikacije. Novi stižu
+            iz sandučića na svakih 5 minuta.
+          </p>
+        </div>
+        <PageRefresh auto />
       </div>
 
       <div
@@ -208,6 +212,7 @@ export default async function InboxPage({
               {v.key === "unread" && (unread ?? 0) > 0 && (
                 <span className="ms-1 tabular-nums">{unread}</span>
               )}
+              <LinkPending className="inline text-current" />
             </Link>
           ))}
         </nav>
@@ -265,6 +270,7 @@ export default async function InboxPage({
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                           {receivedLabel(message.received_at)}
                         </span>
+                        <LinkPending className="ml-0" />
                       </div>
                       <p
                         className={cn(
@@ -311,7 +317,6 @@ export default async function InboxPage({
                             )}
                         </div>
                       )}
-                      <LinkPending />
                     </Link>
                   </li>
                 ))}
@@ -327,6 +332,7 @@ export default async function InboxPage({
                   >
                     <ChevronLeftIcon className="size-4" />
                     Novije
+                    <LinkPending />
                   </Link>
                 ) : (
                   <span />
@@ -340,6 +346,7 @@ export default async function InboxPage({
                     className="inline-flex items-center gap-1 py-2 hover:underline"
                   >
                     Starije
+                    <LinkPending />
                     <ChevronRightIcon className="size-4" />
                   </Link>
                 ) : (
@@ -442,6 +449,7 @@ async function loadDetail(
     { data: account },
     statuses,
     blocked,
+    followUp,
   ] = await Promise.all([
     outgoing,
     incoming,
@@ -466,13 +474,11 @@ async function loadDetail(
       message.contact_id ? [message.contact_id] : [],
     ),
     findBlocked(supabase, [message.from_email]),
-  ]);
-
-  // Zakazivanje follow up-a iz poruke (raspored kampanje menja admin/urednik)
-  const followUp =
+    // Zakazivanje follow up-a iz poruke (raspored kampanje menja admin/urednik)
     isManager && message.campaign_lead_id
-      ? await loadLeadFollowUp(supabase, message.campaign_lead_id)
-      : null;
+      ? loadLeadFollowUp(supabase, message.campaign_lead_id)
+      : null,
+  ]);
 
   const thread: ThreadItem[] = [
     ...(sent ?? []).map((email) => ({

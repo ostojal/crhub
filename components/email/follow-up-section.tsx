@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import { LogInteractionDialog } from "@/components/interactions/log-interaction-dialog";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
   const [visible, setVisible] = useState({ followUp: PAGE, call: PAGE });
 
   const more = (list: keyof typeof visible) => {

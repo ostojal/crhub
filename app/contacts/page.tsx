@@ -3,6 +3,7 @@ import type {
   ContactRow,
 } from "@/components/contacts-table/columns";
 import { ContactsTable } from "@/components/contacts-table/contacts-table";
+import { PageRefresh } from "@/components/page-refresh";
 import { getContactCategories } from "@/lib/categories";
 import { COMMUNICATION_STATUSES } from "@/lib/constants";
 import {
@@ -30,6 +31,8 @@ export default async function ContactsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  // Kategorije ne zavise od korisnika i projekta, pa se učitavaju uz njih
+  void getContactCategories();
   const me = await requireRole("admin", "editor");
   const project = await requireActiveProject();
 
@@ -229,10 +232,15 @@ export default async function ContactsPage({
 
   return (
     <div className="mx-auto w-full max-w-[96rem] px-4 py-6 sm:py-8">
-      <h1 className="text-xl font-semibold text-foreground">Kontakti</h1>
-      <p className="mb-4 text-sm text-foreground/60 sm:mb-6">
-        Dodele i statusi važe za projekat {project.name}.
-      </p>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 sm:mb-6">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold text-foreground">Kontakti</h1>
+          <p className="text-sm text-foreground/60">
+            Dodele i statusi važe za projekat {project.name}.
+          </p>
+        </div>
+        <PageRefresh />
+      </div>
 
       <ContactsTable
         contacts={rows.map((row) => ({

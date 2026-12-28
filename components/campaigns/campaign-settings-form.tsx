@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -436,6 +437,7 @@ export function CampaignSettingsForm({
 
       <div className="sticky bottom-(--bottom-nav) z-10 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur">
         <Button type="submit" disabled={isPending}>
+          {isPending && <Spinner data-icon="inline-start" />}
           {isPending ? "Čuvanje…" : "Sačuvaj podešavanja"}
         </Button>
         {dirty && (

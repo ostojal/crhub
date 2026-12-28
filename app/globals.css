@@ -154,3 +154,37 @@
     cursor: pointer;
   }
 }
+
+/* Traka učitavanja na vrhu ekrana (components/progress-bar.tsx). Server ne
+   javlja koliko je posla ostalo, pa traka sama usporava ka kraju i popuni se
+   tek kad je gotovo. Pojavljuje se sa zadrškom, da ne trepne kad strana stigne
+   odmah. */
+.progress-bar {
+  position: fixed;
+  inset: env(safe-area-inset-top) 0 auto;
+  z-index: 60;
+  height: 3px;
+  pointer-events: none;
+  background: var(--sidebar-primary);
+  transform-origin: left;
+  opacity: 0;
+  transition: opacity 300ms ease 100ms;
+}
+.progress-bar[data-active="true"] {
+  opacity: 1;
+  transition: opacity 0ms linear 120ms;
+  animation: progress-grow 12s cubic-bezier(0.05, 0.75, 0.2, 1) 120ms both;
+}
+@keyframes progress-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.94);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar[data-active="true"] {
+    animation: none;
+  }
+}

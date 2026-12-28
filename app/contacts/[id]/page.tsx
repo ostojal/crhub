@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { EmailStatus } from "@/lib/constants";
 import { findBlocked } from "@/lib/campaigns/blocklist";
-import { requireContactAccess } from "@/lib/dal";
+import { getCurrentUser, requireContactAccess } from "@/lib/dal";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { PENDING_EMAIL_STATUSES } from "@/lib/email/status";
 import { formatPhoneNumber, phoneHref } from "@/lib/format";
@@ -40,6 +40,9 @@ export default async function ContactDetailPage({
   if (!Number.isInteger(contactId) || contactId <= 0) notFound();
 
   const supabase = createClient();
+
+  // Korisnika niže traži requireContactAccess; upit kreće zajedno sa projektom
+  void getCurrentUser();
 
   // Kontakt je zajednički za sve projekte, ali dodela, status, istorija i
   // mejlovi se prikazuju samo za aktivan projekat
