@@ -29,9 +29,10 @@ export const metadata: Metadata = {
   },
 
   icons: {
-    icon: "/favicon.ico",
-    apple: "/apple-touch-icon.png",
-    shortcut: "/favicon-16x16.png",
+    // Oznaka verzije: Safari dugo pamti staru ikonicu sa iste adrese
+    icon: "/favicon.ico?v=2",
+    apple: "/apple-touch-icon.png?v=2",
+    shortcut: "/favicon-16x16.png?v=2",
   },
 
   manifest: "/site.webmanifest",
