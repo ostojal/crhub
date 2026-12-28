@@ -66,17 +66,26 @@ export function isPushEndpoint(value: unknown): value is string {
   }
 }
 
-// Nikad ne baca. Vraća true ako je servis primio poruku.
+export type PushResult = { ok: true } | { ok: false; error: string };
+
+// Zastoj na mreži ili kod servisa; ostale greške bi se samo ponovile
+function isTemporary(error: unknown): boolean {
+  if (!(error instanceof WebPushError)) return true;
+  return error.statusCode === 429 || error.statusCode >= 500;
+}
+
+// Nikad ne baca. „ok” znači da je servis (Apple, Google…) primio poruku, ne i
+// da ju je uređaj prikazao.
 export async function sendToDevice(
   supabase: Client,
   device: PushDevice,
   message: PushMessage,
-): Promise<boolean> {
+): Promise<PushResult> {
   const vapid = vapidDetails();
-  if (!vapid) return false;
+  if (!vapid) return { ok: false, error: "VAPID ključevi nisu podešeni" };
 
-  try {
-    await sendNotification(
+  const send = () =>
+    sendNotification(
       {
         endpoint: device.endpoint,
         keys: { p256dh: device.p256dh, auth: device.auth },
@@ -89,19 +98,29 @@ export async function sendToDevice(
         timeout: TIMEOUT_MS,
       },
     );
-    return true;
+
+  try {
+    await send().catch((error) => {
+      if (!isTemporary(error)) throw error;
+      // Ako je prva ipak stigla, ista oznaka (tag) sprečava dva obaveštenja
+      return send();
+    });
+    console.info(`[push] Uređaj ${device.id}: primljeno`);
+    return { ok: true };
   } catch (error) {
     const status = error instanceof WebPushError ? error.statusCode : null;
+    const reason =
+      error instanceof WebPushError
+        ? `${error.statusCode} ${error.body}`.trim().slice(0, 200)
+        : error instanceof Error
+          ? error.message
+          : "nepoznata greška";
+    console.error(`[push] Uređaj ${device.id}: ${reason}`);
     // Aplikacija je obrisana sa uređaja ili su obaveštenja ugašena
     if (status === 404 || status === 410) {
       await supabase.from("push_subscriptions").delete().eq("id", device.id);
-    } else {
-      console.error(
-        `[push] Slanje nije uspelo${status ? ` (${status})` : ""}:`,
-        error instanceof WebPushError ? error.body : error,
-      );
     }
-    return false;
+    return { ok: false, error: reason };
   }
 }
 
