@@ -69,6 +69,10 @@ Podešavanje (jednom):
    `https` domen, inače Apple odbija poruke.
 3. Ponovo objavi aplikaciju.
 
+Ako obaveštenje ne stiže: zvonce → **Pošalji probno na sve moje uređaje**. Za
+svaki uređaj piše da li je poruka poslata ili koja je greška. „Poslato” znači
+da ju je Apple ili Google primio; ako se tada ne vidi, problem je na uređaju.
+
 Ako se ključevi kasnije promene, svako mora ponovo da uključi obaveštenja.
 
 Na iPhone-u (iOS 16.4 ili noviji):

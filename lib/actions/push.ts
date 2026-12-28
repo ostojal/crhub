@@ -7,6 +7,7 @@ import {
   PUSH_COOKIE_MAX_AGE,
   sendToDevice,
 } from "@/lib/push";
+import { formatDateTime } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/types";
 import { isId } from "@/lib/validate";
@@ -56,7 +57,7 @@ export async function enablePush(input: {
     url: "/inbox",
     tag: "push-test",
   });
-  if (!delivered) {
+  if (!delivered.ok) {
     await supabase.from("push_subscriptions").delete().eq("id", device.id);
     return {
       ok: false,
@@ -72,6 +73,44 @@ export async function enablePush(input: {
     secure: process.env.NODE_ENV === "production",
   });
   return { ok: true, message: "Obaveštenja su uključena na ovom uređaju." };
+}
+
+// Probno obaveštenje na sve uređaje ove osobe, sa ishodom za svaki — da se
+// vidi da li se poruka gubi pri slanju ili je uređaj ne prikazuje
+export async function testPush(): Promise<ActionResult> {
+  const me = await checkRole("admin", "editor", "user");
+  if (!me) return { ok: false, error: "Nemaš dozvolu za ovu akciju." };
+
+  const supabase = createClient();
+  const { data: devices, error } = await supabase
+    .from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth, created_at")
+    .eq("user_id", me.id)
+    .order("id");
+  if (error) return { ok: false, error: "Čitanje uređaja nije uspelo." };
+  if (devices.length === 0) {
+    return { ok: false, error: "Nijedan uređaj nije prijavljen." };
+  }
+
+  const results = await Promise.all(
+    devices.map(async (device) => {
+      const since = formatDateTime(device.created_at);
+      const result = await sendToDevice(supabase, device, {
+        title: "Probno obaveštenje",
+        body: `Za uređaj prijavljen ${since}`,
+        url: "/inbox",
+        tag: "push-test",
+      });
+      return {
+        ok: result.ok,
+        text: `Uređaj prijavljen ${since}: ${result.ok ? "poslato" : `greška (${result.error})`}`,
+      };
+    }),
+  );
+  const text = results.map((result) => result.text).join("\n");
+  return results.every((result) => result.ok)
+    ? { ok: true, message: text }
+    : { ok: false, error: text };
 }
 
 // Zove se i pri odjavi: na uređaj sa kog se neko odjavio ne sme više da stiže

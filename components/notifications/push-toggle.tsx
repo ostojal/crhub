@@ -1,9 +1,9 @@
 "use client";
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { disablePush, enablePush } from "@/lib/actions/push";
+import { disablePush, enablePush, testPush } from "@/lib/actions/push";
 import type { ActionResult } from "@/lib/types";
-import { BellOffIcon, BellRingIcon } from "lucide-react";
+import { BellOffIcon, BellRingIcon, SendIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -89,12 +89,14 @@ export function PushToggle({
 
   const isOn = enabled && Notification.permission === "granted";
 
-  const toggle = async () => {
+  const run = async (action: () => Promise<ActionResult>) => {
     setIsPending(true);
     try {
-      const result = await (isOn ? unsubscribe() : subscribe(publicKey));
-      if (result.ok) toast.success(result.message);
-      else toast.error(result.error);
+      const result = await action();
+      // Probno slanje vraća po jedan red za svaki uređaj
+      const options = { className: "whitespace-pre-line", duration: 10_000 };
+      if (result.ok) toast.success(result.message, options);
+      else toast.error(result.error, options);
     } catch (error) {
       console.error("[push]", error);
       toast.error("Izmena nije uspela. Probaj ponovo.");
@@ -105,17 +107,31 @@ export function PushToggle({
   };
 
   return (
-    <DropdownMenuItem
-      disabled={isPending}
-      onSelect={(event) => {
-        event.preventDefault();
-        void toggle();
-      }}
-    >
-      {isOn ? <BellOffIcon /> : <BellRingIcon />}
-      {isOn
-        ? "Isključi obaveštenja na ovom uređaju"
-        : "Uključi obaveštenja na ovom uređaju"}
-    </DropdownMenuItem>
+    <>
+      <DropdownMenuItem
+        disabled={isPending}
+        onSelect={(event) => {
+          event.preventDefault();
+          void run(() => (isOn ? unsubscribe() : subscribe(publicKey)));
+        }}
+      >
+        {isOn ? <BellOffIcon /> : <BellRingIcon />}
+        {isOn
+          ? "Isključi obaveštenja na ovom uređaju"
+          : "Uključi obaveštenja na ovom uređaju"}
+      </DropdownMenuItem>
+      {isOn && (
+        <DropdownMenuItem
+          disabled={isPending}
+          onSelect={(event) => {
+            event.preventDefault();
+            void run(testPush);
+          }}
+        >
+          <SendIcon />
+          Pošalji probno na sve moje uređaje
+        </DropdownMenuItem>
+      )}
+    </>
   );
 }
