@@ -40,7 +40,7 @@ import {
   renderCampaignText,
   spintaxSeed,
 } from "@/lib/campaigns/render";
-import { isEmptyHtml } from "@/lib/email/html";
+import { htmlToText, isEmptyHtml } from "@/lib/email/html";
 import { sanitizeInBrowser } from "@/lib/email/sanitize-client";
 import type { PlaceholderContact } from "@/lib/email/placeholders";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
@@ -96,6 +96,7 @@ export function SequenceEditor({
   customKeys,
   sample,
   accounts,
+  textOnly,
 }: {
   campaignId: number;
   initialSteps: {
@@ -111,6 +112,8 @@ export function SequenceEditor({
     from_name: string | null;
     signature: string | null;
   }[];
+  // Kampanja šalje čist tekst, pa i pregled mora da ga pokaže
+  textOnly: boolean;
 }) {
   const router = useRouter();
   const [activeVariant, setActiveVariant] = useState<Record<number, number>>(
@@ -460,6 +463,7 @@ export function SequenceEditor({
           sample={sample ?? DEMO_SAMPLE}
           isDemo={!sample}
           account={accounts[0] ?? null}
+          textOnly={textOnly}
           onClose={() => setPreview(null)}
         />
       )}
@@ -484,6 +488,7 @@ function PreviewDialog({
   sample,
   isDemo,
   account,
+  textOnly,
   onClose,
 }: {
   steps: StepState[];
@@ -496,6 +501,7 @@ function PreviewDialog({
     from_name: string | null;
     signature: string | null;
   } | null;
+  textOnly: boolean;
   onClose: () => void;
 }) {
   const step = steps[stepIndex];
@@ -540,11 +546,24 @@ function PreviewDialog({
             <span className="text-muted-foreground">Naslov: </span>
             <span className="font-medium">{subject || "(bez naslova)"}</span>
           </p>
-          <div
-            className="text-sm [&_a]:text-primary [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
-            dangerouslySetInnerHTML={{ __html: sanitizeInBrowser(body) }}
-          />
+          {textOnly ? (
+            <p className="text-sm break-words whitespace-pre-wrap">
+              {htmlToText(body)}
+            </p>
+          ) : (
+            <div
+              className="text-sm [&_a]:text-primary [&_a]:underline [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6"
+              dangerouslySetInnerHTML={{ __html: sanitizeInBrowser(body) }}
+            />
+          )}
         </div>
+        {textOnly && (
+          <p className="text-sm text-muted-foreground">
+            Kampanja šalje čist tekst, pa primalac ne vidi slike, boje ni
+            formatiranje — ni u potpisu. To se isključuje u podešavanjima
+            kampanje („Šalji kao čist tekst”).
+          </p>
+        )}
       </DialogContent>
     </Dialog>
   );

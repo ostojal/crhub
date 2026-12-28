@@ -93,15 +93,46 @@ const COLOR_RESET_SENTINEL = "#010203";
 const COLOR_RESET_COMPUTED = "rgb(1, 2, 3)";
 
 const IMAGE_FAILURE_MESSAGES: Record<ImageFetchFailure, string> = {
-  unauthorized:
-    "Slika je zaključana za tvoj Gmail nalog. Kopiraj potpis iz Gmail podešavanja (Settings → Signature) ili je dodaj dugmetom za sliku.",
-  not_image:
-    "Na adresi slike stoji strana za prijavu, a ne slika. Kopiraj potpis iz Gmail podešavanja (Settings → Signature) ili je dodaj dugmetom za sliku.",
+  unauthorized: "Slika je zaključana za tvoj Gmail nalog.",
+  not_image: "Na adresi slike stoji strana za prijavu, a ne slika.",
   too_large: "Slika je prevelika za ugrađivanje u tekst.",
   not_found: "Slika više ne postoji na svojoj adresi.",
   network: "Server sa slikom se nije odazvao.",
   blocked_url: "Adresa slike nije dozvoljena.",
 };
+
+// Slika koja se ne može preuzeti ostavlja vidljivo mesto u editoru: klik na
+// njega bira fajl koji staje tačno tu, u istoj veličini i pod istim linkom.
+// Prepoznaje se po adresi, pa preživi i kopiranje unutar editora. Nikad ne
+// izlazi iz editora (vidi editorHtml).
+const MISSING_IMAGE_SRC = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">' +
+    '<rect x="1" y="1" width="22" height="22" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1.5" stroke-dasharray="3 2"/>' +
+    '<path d="M12 7v10M7 12h10" stroke="#d97706" stroke-width="2" stroke-linecap="round"/></svg>',
+)}`;
+
+const MISSING_IMAGE_HINT =
+  "Klikni na žuto polje i izaberi sliku sa računara, ili kopiraj potpis iz Gmail podešavanja (Settings → Signature) umesto iz mejla.";
+
+function isMissingImage(element: Element): element is HTMLImageElement {
+  return (
+    element instanceof HTMLImageElement &&
+    element.getAttribute("src") === MISSING_IMAGE_SRC
+  );
+}
+
+// Sadržaj editora bez praznih mesta za slike — ona su samo pomoć pri pisanju
+function editorHtml(editor: HTMLElement): string {
+  if (![...editor.querySelectorAll("img")].some(isMissingImage)) {
+    return editor.innerHTML;
+  }
+
+  const copy = editor.cloneNode(true) as HTMLElement;
+  for (const image of copy.querySelectorAll("img")) {
+    if (isMissingImage(image)) image.remove();
+  }
+  return copy.innerHTML;
+}
 
 // Slika se prvo traži iz pretraživača: Google-ovi CDN-ovi (googleusercontent)
 // šalju CORS zaglavlja i pretraživaču daju sliku i kad server iz data centra
@@ -169,6 +200,8 @@ export function RichTextEditor({
     : [];
   const suggestOpen = suggestions.length > 0;
   const fileRef = useRef<HTMLInputElement>(null);
+  // Prazno mesto na koje je kliknuto — izabrani fajl ide tu, a ne na kursor
+  const missingImageRef = useRef<HTMLImageElement | null>(null);
   // Izbor teksta se pamti jer ga otvaranje padajućeg menija (veličina, boja)
   // ruši — bez toga bi se komanda primenila na prazan izbor
   const selectionRef = useRef<Range | null>(null);
@@ -219,7 +252,7 @@ export function RichTextEditor({
   };
 
   const emitChange = () => {
-    if (editorRef.current) onChange(editorRef.current.innerHTML);
+    if (editorRef.current) onChange(editorHtml(editorRef.current));
   };
 
   // Da li je kursor odmah posle "{{naziv" — tada se otvaraju predlozi
@@ -338,7 +371,7 @@ export function RichTextEditor({
     emitChange();
   };
 
-  const insertImageFile = (file: File) => {
+  const insertImageFile = (file: File, target?: HTMLImageElement | null) => {
     if (!file.type.startsWith("image/")) return;
 
     if (file.size > MAX_INLINE_IMAGE_BYTES) {
@@ -350,6 +383,12 @@ export function RichTextEditor({
 
     const reader = new FileReader();
     reader.onload = () => {
+      if (target && editorRef.current?.contains(target)) {
+        target.src = String(reader.result);
+        target.removeAttribute("title");
+        emitChange();
+        return;
+      }
       run(
         "insertHTML",
         `<img src="${reader.result}" style="max-width:100%;height:auto" alt="">`,
@@ -381,18 +420,18 @@ export function RichTextEditor({
 
     event.preventDefault();
 
-    // Samo data: slike se prikazuju svuda. Ostalo iz tuđeg mejla (cid:,
-    // blob:, relativne putanje) ostaje prekinuto, pa izlazi iz teksta.
+    // Samo data: slike se prikazuju svuda. Umesto ostalih iz tuđeg mejla
+    // (cid:, blob:, relativne putanje) ostaje prazno mesto za sliku.
     const keepEmbedded = (src: string) =>
-      src.startsWith("data:") ? src : null;
+      src.startsWith("data:") ? src : MISSING_IMAGE_SRC;
 
-    // Do sada su ove slike nestajale bez ikakve poruke
     const unreachable = imageSources(clean).filter(
       (src) => !src.startsWith("data:") && !isRemoteImageSource(src),
     ).length;
     if (unreachable > 0) {
       toast.warning(
-        `${unreachable === 1 ? "Jedna slika nije preneta" : `${unreachable} slika nije preneto`} — Gmail je drži kao prilog, pa se ne može kopirati. Kopiraj potpis iz Gmail podešavanja (Settings → Signature) ili dodaj sliku dugmetom za sliku.`,
+        `${unreachable === 1 ? "Jedna slika nije preneta" : `${unreachable} slika nije preneto`} — Gmail je drži kao prilog, pa se ne može kopirati. ${MISSING_IMAGE_HINT}`,
+        { duration: 15_000 },
       );
     }
 
@@ -419,16 +458,16 @@ export function RichTextEditor({
           }),
         );
 
-        // Slika koja se ne može povući izlazi iz teksta — prekinuta slika u
-        // potpisu izgleda gore nego nijedna
+        // Umesto slike koja se ne može povući ostaje prazno mesto
         const failures = results.flatMap((result, index) =>
           result.ok ? [] : [{ src: remote[index], ...result }],
         );
 
         run(
           "insertHTML",
-          mapImageSources(clean, (src) =>
-            inlined.has(src) ? inlined.get(src)! : keepEmbedded(src),
+          mapImageSources(
+            clean,
+            (src) => inlined.get(src) ?? keepEmbedded(src),
           ),
         );
 
@@ -460,13 +499,21 @@ export function RichTextEditor({
               : "Nijedna slika iz nalepljenog sadržaja nije ugrađena."
             : `${failures.length} od ${remote.length} slika nije ugrađeno.`;
 
-        toast.warning(`${count} ${IMAGE_FAILURE_MESSAGES[commonReason]}`);
+        toast.warning(
+          `${count} ${IMAGE_FAILURE_MESSAGES[commonReason]} ${MISSING_IMAGE_HINT}`,
+          { duration: 15_000 },
+        );
       })
       .catch(() => {
         run("insertHTML", mapImageSources(clean, keepEmbedded));
         toast.error("Greška pri preuzimanju slika iz nalepljenog sadržaja.");
       })
       .finally(() => toast.dismiss(pending));
+  };
+
+  const pickImage = (target: HTMLImageElement | null) => {
+    missingImageRef.current = target;
+    fileRef.current?.click();
   };
 
   const handleLink = () => {
@@ -584,7 +631,7 @@ export function RichTextEditor({
         <ToolbarButton label="Link" onClick={handleLink}>
           <LinkIcon className="size-4" />
         </ToolbarButton>
-        <ToolbarButton label="Slika" onClick={() => fileRef.current?.click()}>
+        <ToolbarButton label="Slika" onClick={() => pickImage(null)}>
           <ImageIcon className="size-4" />
         </ToolbarButton>
         <ToolbarButton
@@ -638,7 +685,8 @@ export function RichTextEditor({
           className="hidden"
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) insertImageFile(file);
+            if (file) insertImageFile(file, missingImageRef.current);
+            missingImageRef.current = null;
             event.target.value = "";
           }}
         />
@@ -662,6 +710,10 @@ export function RichTextEditor({
           detectTrigger();
         }}
         onKeyDown={handleKeyDown}
+        onClick={(event) => {
+          const element = event.target as Element;
+          if (isMissingImage(element)) pickImage(element);
+        }}
         onBlur={() => {
           emitChange();
           setSuggest(null);

@@ -19,8 +19,10 @@ export function textToHtml(value: string): string {
   return escapeHtml(value).replace(/\r?\n/g, "<br>");
 }
 
-// Čisto tekstualna verzija ide kao multipart/alternative fallback za klijente
-// koji ne prikazuju HTML
+// Granica bloka (početak ili kraj <p>, <div>…). Više granica zaredom je jedan
+// prelom reda, kao i u pretraživaču; <br> se zato vodi odvojeno.
+const BLOCK_MARK = "\u0001";
+
 // Link u tekstualnoj verziji: "tekst <adresa>", kao što radi i Gmail — bez
 // toga bi primalac video samo reč "ovde" bez adrese
 function anchorToText(
@@ -33,31 +35,47 @@ function anchorToText(
   const label = inner.replace(/<[^>]+>/g, "").trim();
   if (!href || href.startsWith("#") || /^javascript:/i.test(href)) return inner;
   const target = href.replace(/^mailto:/i, "");
-  if (!label || label === href || label === target) return target;
+  // Link bez teksta (ikonica mreže u potpisu) ide u svoj red — dve ikonice
+  // jedna do druge bi inače dale jednu slepljenu, neispravnu adresu
+  if (!label) return `${BLOCK_MARK}${target}${BLOCK_MARK}`;
+  if (label === href || label === target) return target;
   return `${inner} &lt;${href}&gt;`;
 }
 
+// Čisto tekstualna verzija ide kao multipart/alternative fallback za klijente
+// koji ne prikazuju HTML, a u kampanjama „samo tekst” je jedina verzija
 export function htmlToText(html: string): string {
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(
-      /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
-      anchorToText,
-    )
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<img[^>]*alt="([^"]*)"[^>]*>/gi, "$1")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return (
+    html
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(
+        /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
+        anchorToText,
+      )
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<li\b[^>]*>/gi, `${BLOCK_MARK}• `)
+      .replace(
+        /<\/?(p|div|li|ul|ol|table|tr|blockquote|h[1-6])\b[^>]*>/gi,
+        BLOCK_MARK,
+      )
+      .replace(/<\/t[dh]>/gi, " ")
+      // Ime fajla kao opis slike ("image.png") primaocu ne znači ništa
+      .replace(/<img\b[^>]*\balt="([^"]*)"[^>]*>/gi, (_match, alt: string) =>
+        /^[^\s/]+\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(alt) ? "" : alt,
+      )
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/[ \t\u00a0]*\u0001[ \t\u00a0\u0001]*/g, "\n")
+      .replace(/[ \t\u00a0]*\n[ \t\u00a0]*/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  );
 }
 
 // Prazno je i "<div><br></div>" — provera gleda tekst i slike, ne markup

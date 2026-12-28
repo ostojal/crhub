@@ -133,7 +133,9 @@ export default async function CampaignPage({
       </nav>
 
       {tab === "pregled" && <OverviewTab campaign={campaign} />}
-      {tab === "sekvenca" && <SequenceTab campaignId={campaign.id} />}
+      {tab === "sekvenca" && (
+        <SequenceTab campaignId={campaign.id} textOnly={campaign.text_only} />
+      )}
       {tab === "leadovi" && (
         <LeadsTab
           campaignId={campaign.id}
@@ -243,7 +245,13 @@ async function OverviewTab({ campaign }: { campaign: CampaignRow }) {
   );
 }
 
-async function SequenceTab({ campaignId }: { campaignId: number }) {
+async function SequenceTab({
+  campaignId,
+  textOnly,
+}: {
+  campaignId: number;
+  textOnly: boolean;
+}) {
   const supabase = createClient();
 
   const [
@@ -300,6 +308,7 @@ async function SequenceTab({ campaignId }: { campaignId: number }) {
   return (
     <SequenceEditor
       campaignId={campaignId}
+      textOnly={textOnly}
       initialSteps={
         restored.length
           ? restored
