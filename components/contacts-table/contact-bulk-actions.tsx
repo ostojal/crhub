@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import {
   InfoIcon,
   MegaphoneIcon,
@@ -56,6 +57,7 @@ export function ContactBulkActions({
   onDone: () => void;
 }) {
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
   const isAdmin = viewer === "admin";
 
   const handleUnassign = () => {

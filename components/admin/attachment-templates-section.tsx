@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -131,7 +132,11 @@ export function AttachmentTemplatesSection({
 
           <div className="flex items-center gap-3">
             <Button type="submit" size="sm" disabled={isUploading || isPending}>
-              <UploadIcon data-icon="inline-start" />
+              {isUploading ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <UploadIcon data-icon="inline-start" />
+              )}
               {isUploading ? "Otpremanje…" : "Dodaj prilog"}
             </Button>
             <span className="text-xs text-muted-foreground">

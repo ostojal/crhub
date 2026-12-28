@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -446,6 +447,7 @@ export function SequenceEditor({
 
       <div className="sticky bottom-(--bottom-nav) z-10 -mx-4 flex items-center gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur">
         <Button onClick={handleSave} disabled={isPending}>
+          {isPending && <Spinner data-icon="inline-start" />}
           {isPending ? "Čuvanje…" : "Sačuvaj niz"}
         </Button>
         {dirty && (
@@ -656,6 +658,7 @@ function TestDialog({
             onClick={handleSend}
             disabled={isPending || accounts.length === 0}
           >
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Slanje…" : "Pošalji probu"}
           </Button>
         </DialogFooter>

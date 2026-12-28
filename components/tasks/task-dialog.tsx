@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import {
   ContactPicker,
   type PickedContact,
@@ -196,6 +197,7 @@ export function TaskDialog({
               </Button>
             </DialogClose>
             <Button type="submit" disabled={isPending || !title.trim()}>
+              {isPending && <Spinner data-icon="inline-start" />}
               {isPending ? "Čuvanje..." : "Sačuvaj"}
             </Button>
           </DialogFooter>

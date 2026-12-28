@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { DiscardDialog } from "@/components/discard-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -221,6 +222,7 @@ function TemplateDialog({
               Otkaži
             </Button>
             <Button type="submit" disabled={isPending || isEmptyHtml(body)}>
+              {isPending && <Spinner data-icon="inline-start" />}
               {isPending ? "Čuvanje…" : "Sačuvaj"}
             </Button>
           </DialogFooter>

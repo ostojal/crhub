@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -151,6 +152,7 @@ export function LaunchDialog({
             onClick={onLaunch}
             disabled={!preflight || blocked || isLaunching}
           >
+            {isLaunching && <Spinner data-icon="inline-start" />}
             {isLaunching
               ? "Pokretanje…"
               : preflight && !blocked && preflight.warnings.length > 0

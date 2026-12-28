@@ -129,7 +129,7 @@ async function loadLastContacts(
   projectId: number,
   userId?: number,
 ): Promise<LastContact[]> {
-  const [emails, interactions] = await Promise.all([
+  const [emails, interactions, inCampaign] = await Promise.all([
     fetchAll((from, to) => {
       const query = supabase
         .from("emails")
@@ -153,6 +153,7 @@ async function loadLastContacts(
       if (userId !== undefined) query.eq("user_id", userId);
       return query.order("id", { ascending: false }).range(from, to);
     }, ROW_LIMIT),
+    contactsInRunningCampaigns(supabase, projectId),
   ]);
 
   const lastAt = new Map<number, string>();
@@ -167,9 +168,6 @@ async function loadLastContacts(
   // Kontakte koje trenutno vodi kampanja ne treba ručno follow up-ovati —
   // kampanja sama šalje naredne korake. Kad se niz završi bez odgovora,
   // kontakt se ovde ponovo pojavljuje (npr. za poziv).
-  const inCampaign = await contactsInRunningCampaigns(supabase, projectId, [
-    ...lastAt.keys(),
-  ]);
   for (const contactId of inCampaign) lastAt.delete(contactId);
 
   const statuses = await getContactStatuses(supabase, projectId, [
@@ -219,11 +217,7 @@ async function loadContacts(
 async function contactsInRunningCampaigns(
   supabase: Client,
   projectId: number,
-  contactIds: number[],
 ): Promise<Set<number>> {
-  const result = new Set<number>();
-  if (contactIds.length === 0) return result;
-
   // Bez db/campaigns.sql upit vraća grešku — tada nema ni kampanja
   const { data: campaigns } = await supabase
     .from("campaigns")
@@ -231,9 +225,8 @@ async function contactsInRunningCampaigns(
     .eq("project_id", projectId)
     .in("status", ["active", "paused"]);
   const campaignIds = (campaigns ?? []).map((c) => c.id);
-  if (campaignIds.length === 0) return result;
+  if (campaignIds.length === 0) return new Set();
 
-  // Od leadova ka kontaktima: njih u toku je najčešće manje nego kontakata
   const leads = await fetchAll(
     (from, to) =>
       supabase
@@ -245,12 +238,7 @@ async function contactsInRunningCampaigns(
         .range(from, to),
     ROW_LIMIT,
   );
-  const wanted = new Set(contactIds);
-  for (const row of leads) {
-    if (wanted.has(row.contact_id)) result.add(row.contact_id);
-  }
-
-  return result;
+  return new Set(leads.map((row) => row.contact_id));
 }
 
 function toItem(row: LastContact, contact: ContactData): FollowUpItem {
@@ -309,20 +297,17 @@ export async function getFollowUpQueue(
     }
   }
 
-  // Podsetnik za poziv otpada čim je poziv evidentiran posle follow up-a
-  const called = await findCalledSince(
-    supabase,
-    projectId,
-    me.id,
-    callCandidates,
-  );
+  const [called, contacts] = await Promise.all([
+    findCalledSince(supabase, projectId, me.id, callCandidates),
+    loadContacts(
+      supabase,
+      [...followUp, ...callCandidates].map((row) => row.contact_id),
+    ),
+  ]);
 
+  // Podsetnik za poziv otpada čim je poziv evidentiran posle follow up-a
   const calls = callCandidates.filter((row) => !called.has(row.contact_id));
 
-  const contacts = await loadContacts(
-    supabase,
-    [...followUp, ...calls].map((row) => row.contact_id),
-  );
   const toItems = (items: LastContact[]) =>
     items
       .sort((a, b) => a.lastAt.localeCompare(b.lastAt))

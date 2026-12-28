@@ -28,9 +28,10 @@ export function useNotifications(): Value {
   return value;
 }
 
-// Za delove van zaglavlja koji menjaju brojače (npr. čitanje poruke u Inboxu)
-export function refreshNotifications() {
-  window.dispatchEvent(new Event(REFRESH_EVENT));
+// Za delove van zaglavlja koji menjaju brojače (npr. čitanje poruke u Inboxu).
+// Ko je sveže stanje već preuzeo, prosleđuje ga da se server ne pita ponovo.
+export function refreshNotifications(payload?: NotificationsPayload) {
+  window.dispatchEvent(new CustomEvent(REFRESH_EVENT, { detail: payload }));
 }
 
 // Jedan izvor za zvonce u zaglavlju i brojač na donjoj traci, da se server ne
@@ -57,16 +58,22 @@ export function NotificationsProvider({
   }, []);
 
   useEffect(() => {
+    const onRefresh = (event: Event) => {
+      const payload = (event as CustomEvent<NotificationsPayload | null>)
+        .detail;
+      if (payload) setData(payload);
+      else void load();
+    };
     // Prvi poziv ide posle iscrtavanja stranice, da je ne usporava
     const first = window.setTimeout(load, 300);
     const timer = window.setInterval(load, POLL_MS);
     document.addEventListener("visibilitychange", load);
-    window.addEventListener(REFRESH_EVENT, load);
+    window.addEventListener(REFRESH_EVENT, onRefresh);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
-      window.removeEventListener(REFRESH_EVENT, load);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
     };
   }, [load, pathname, projectSlug]);
 

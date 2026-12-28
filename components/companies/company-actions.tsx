@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import {
   CompanyPicker,
   type PickedCompany,
@@ -184,6 +185,7 @@ function EditCompanyDialog({
             </Button>
           </DialogClose>
           <Button type="submit" form="company-form" disabled={isPending}>
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Čuvanje…" : "Sačuvaj"}
           </Button>
         </DialogFooter>
@@ -264,6 +266,7 @@ function MergeCompanyDialog({
               })
             }
           >
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Spajanje…" : "Spoji"}
           </Button>
         </DialogFooter>

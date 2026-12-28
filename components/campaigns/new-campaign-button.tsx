@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -72,6 +73,7 @@ export function NewCampaignButton() {
                 </Button>
               </DialogClose>
               <Button type="submit" disabled={isPending}>
+                {isPending && <Spinner data-icon="inline-start" />}
                 {isPending ? "Pravljenje…" : "Napravi"}
               </Button>
             </DialogFooter>

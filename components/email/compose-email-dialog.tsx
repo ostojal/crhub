@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { DiscardDialog } from "@/components/discard-dialog";
 import { BlockedNotice } from "@/components/email/blocked-notice";
 import { Button } from "@/components/ui/button";
@@ -148,6 +149,7 @@ export function ComposeEmailDialog({
     draft ? toLocalInputValue(new Date(draft.scheduledAt)) : "",
   );
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
   // Korisnik je nešto napisao ili izabrao od otvaranja (ili od izbora šablona)
   const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState<

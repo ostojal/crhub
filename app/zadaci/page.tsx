@@ -1,3 +1,4 @@
+import { PageRefresh } from "@/components/page-refresh";
 import { DigestToggle } from "@/components/tasks/digest-toggle";
 import { TaskList } from "@/components/tasks/task-list";
 import { requireRole } from "@/lib/dal";
@@ -31,10 +32,15 @@ export default async function TasksPage({
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
-      <h1 className="mb-1 text-xl font-semibold text-foreground">Zadaci</h1>
-      <p className="mb-6 text-sm text-foreground/60">
-        Šta treba uraditi i do kada, na projektu {project.name}.
-      </p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h1 className="mb-1 text-xl font-semibold text-foreground">Zadaci</h1>
+          <p className="text-sm text-foreground/60">
+            Šta treba uraditi i do kada, na projektu {project.name}.
+          </p>
+        </div>
+        <PageRefresh />
+      </div>
 
       {isManager && (
         <nav className="mb-4 flex gap-1.5" aria-label="Čiji zadaci">

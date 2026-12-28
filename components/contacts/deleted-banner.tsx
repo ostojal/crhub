@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { restoreDeletedContacts } from "@/lib/actions/contacts";
 import { RotateCcwIcon, Trash2Icon } from "lucide-react";
@@ -41,7 +42,11 @@ export function DeletedBanner({
           })
         }
       >
-        <RotateCcwIcon data-icon="inline-start" />
+        {isPending ? (
+          <Spinner data-icon="inline-start" />
+        ) : (
+          <RotateCcwIcon data-icon="inline-start" />
+        )}
         {isPending ? "Vraćanje…" : "Vrati kontakt"}
       </Button>
     </div>

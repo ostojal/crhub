@@ -33,6 +33,8 @@ export default async function Home() {
   // podatke (uslov Google-ove OAuth verifikacije)
   if (!session?.user) return <Landing />;
 
+  // Projekat ne zavisi od korisnika, pa njegov upit kreće istovremeno
+  void getActiveProject();
   const user = await getCurrentUser();
 
   if (!user) {

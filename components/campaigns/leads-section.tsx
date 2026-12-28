@@ -1,5 +1,7 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
+import { Spinner } from "@/components/ui/spinner";
 import { LeadStatusBadge } from "@/components/campaigns/status-badges";
 import {
   AlertDialog,
@@ -69,6 +71,7 @@ import {
   type Gender,
 } from "@/lib/email/salutation";
 import type { LeadStatus } from "@/lib/database.types";
+import { LinkPending } from "@/components/link-pending";
 import { SelectionBar } from "@/components/selection-bar";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatRelative, plural } from "@/lib/dates";
@@ -160,6 +163,7 @@ export function LeadsSection({
   const [salutationFor, setSalutationFor] = useState<LeadItem | null>(null);
   const [query, setQuery] = useState(search);
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   const allCount = LEAD_STATUSES.reduce((sum, s) => sum + (counts[s] ?? 0), 0);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -575,6 +579,7 @@ function FilterChip({
       )}
     >
       {children}
+      <LinkPending className="inline text-current" />
     </Link>
   );
 }
@@ -731,6 +736,7 @@ function AddContactsDialog({
             Otkaži
           </Button>
           <Button onClick={submit} disabled={isPending || counting || !count}>
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Dodavanje…" : count ? `Dodaj ${count}` : "Dodaj"}
           </Button>
         </DialogFooter>
@@ -1011,6 +1017,7 @@ function ImportCsvDialog({
             onClick={runImport}
             disabled={!!progress || rows.length === 0 || emailColumns !== 1}
           >
+            {progress && <Spinner data-icon="inline-start" />}
             {progress ? "Uvoz…" : `Uvezi ${dataRows.length || ""}`.trim()}
           </Button>
         </DialogFooter>
@@ -1148,6 +1155,7 @@ function SalutationDialog({
               Otkaži
             </Button>
             <Button type="submit" disabled={isPending}>
+              {isPending && <Spinner data-icon="inline-start" />}
               {isPending ? "Čuvanje…" : "Sačuvaj"}
             </Button>
           </DialogFooter>

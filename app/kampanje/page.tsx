@@ -1,6 +1,8 @@
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav";
 import { NewCampaignButton } from "@/components/campaigns/new-campaign-button";
 import { CampaignStatusBadge } from "@/components/campaigns/status-badges";
+import { LinkPending } from "@/components/link-pending";
+import { PageRefresh } from "@/components/page-refresh";
 import { MobileCard, MobileField } from "@/components/ui/mobile-list";
 import {
   Table,
@@ -15,14 +17,6 @@ import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 
-type Stats = {
-  leads: number;
-  replied: number;
-  sent: number;
-  opened: number;
-  bounced: number;
-};
-
 function percent(part: number, whole: number): string {
   if (whole === 0) return "—";
   return `${Math.round((part / whole) * 1000) / 10}%`;
@@ -33,10 +27,19 @@ export default async function CampaignsPage() {
   const project = await requireActiveProject();
   const supabase = createClient();
 
+  // Brojevi se računaju u bazi i stižu istim upitom, umesto po pet zasebnih za
+  // svaku kampanju
   const { data: campaigns, error } = await supabase
     .from("campaigns")
-    .select("id, name, status, track_opens, created_at, started_at")
+    .select(
+      "id, name, status, track_opens, created_at, started_at, leads:campaign_leads(count), replied:campaign_leads(count), bounced:campaign_leads(count), sent:emails(count), opened:emails(count)",
+    )
     .eq("project_id", project.id)
+    .not("replied.replied_at", "is", null)
+    .eq("bounced.status", "bounced")
+    .not("sent.campaign_step", "is", null)
+    .eq("sent.status", "sent")
+    .not("opened.opened_at", "is", null)
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -50,61 +53,14 @@ export default async function CampaignsPage() {
     );
   }
 
-  const stats = new Map<number, Stats>();
-  await Promise.all(
-    (campaigns ?? []).map(async (campaign) => {
-      const count = (query: PromiseLike<{ count: number | null }>) =>
-        Promise.resolve(query).then((r) => r.count ?? 0);
-
-      const [leads, replied, sent, opened, bounced] = await Promise.all([
-        count(
-          supabase
-            .from("campaign_leads")
-            .select("id", { count: "exact", head: true })
-            .eq("campaign_id", campaign.id),
-        ),
-        count(
-          supabase
-            .from("campaign_leads")
-            .select("id", { count: "exact", head: true })
-            .eq("campaign_id", campaign.id)
-            .not("replied_at", "is", null),
-        ),
-        count(
-          supabase
-            .from("emails")
-            .select("id", { count: "exact", head: true })
-            .eq("campaign_id", campaign.id)
-            .not("campaign_step", "is", null)
-            .eq("status", "sent"),
-        ),
-        count(
-          supabase
-            .from("emails")
-            .select("id", { count: "exact", head: true })
-            .eq("campaign_id", campaign.id)
-            .not("opened_at", "is", null),
-        ),
-        count(
-          supabase
-            .from("campaign_leads")
-            .select("id", { count: "exact", head: true })
-            .eq("campaign_id", campaign.id)
-            .eq("status", "bounced"),
-        ),
-      ]);
-      stats.set(campaign.id, { leads, replied, sent, opened, bounced });
-    }),
-  );
-
   const rows = (campaigns ?? []).map((campaign) => ({
     ...campaign,
-    stats: stats.get(campaign.id) ?? {
-      leads: 0,
-      replied: 0,
-      sent: 0,
-      opened: 0,
-      bounced: 0,
+    stats: {
+      leads: campaign.leads[0]?.count ?? 0,
+      replied: campaign.replied[0]?.count ?? 0,
+      sent: campaign.sent[0]?.count ?? 0,
+      opened: campaign.opened[0]?.count ?? 0,
+      bounced: campaign.bounced[0]?.count ?? 0,
     },
   }));
 
@@ -120,7 +76,10 @@ export default async function CampaignsPage() {
             {project.name}. Follow up se šalje samo ako odgovor nije stigao.
           </p>
         </div>
-        <NewCampaignButton />
+        <div className="flex flex-wrap items-center gap-3">
+          <PageRefresh auto />
+          <NewCampaignButton />
+        </div>
       </div>
 
       <CampaignsNav active="campaigns" />
@@ -158,6 +117,7 @@ export default async function CampaignsPage() {
                         className="break-words hover:underline"
                       >
                         {row.name}
+                        <LinkPending className="inline" />
                       </Link>
                     </TableCell>
                     <TableCell>
@@ -194,6 +154,7 @@ export default async function CampaignsPage() {
                   <div className="mb-2 flex items-start justify-between gap-2">
                     <span className="min-w-0 font-medium break-words">
                       {row.name}
+                      <LinkPending className="inline" />
                     </span>
                     <CampaignStatusBadge status={row.status} />
                   </div>

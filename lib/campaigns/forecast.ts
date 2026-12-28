@@ -93,7 +93,26 @@ export async function forecastCampaign(
   const accountDayStart = startOfZonedDay(new Date(now), ACCOUNT_LIMIT_TZ);
   const campaignDayStart = startOfZonedDay(new Date(now), campaign.timezone);
 
-  const [{ data: steps }, { data: links }] = await Promise.all([
+  const leadQuery = () =>
+    supabase
+      .from("campaign_leads")
+      .select(
+        "id, email, next_step, next_send_at, account_id, contacts!inner(first_name, last_name)",
+      )
+      .eq("campaign_id", campaign.id)
+      .eq("status", "active")
+      // Leadu čiji je kontakt u korpi engine ne šalje
+      .is("contacts.deleted_at", null);
+
+  // Svi upiti idu istim kruženjem do baze
+  const [
+    { data: steps },
+    { data: links },
+    accountSent,
+    campaignSent,
+    { data: followUps },
+    { data: fresh },
+  ] = await Promise.all([
     supabase
       .from("campaign_steps")
       .select("position")
@@ -102,6 +121,37 @@ export async function forecastCampaign(
       .from("campaign_accounts")
       .select("email_accounts(*)")
       .eq("campaign_id", campaign.id),
+    // Današnje slanje svih naloga; koji su u ovoj kampanji se još ne zna, a
+    // broje se samo oni (sentPerAccount niže)
+    fetchAll((from, to) =>
+      supabase
+        .from("emails")
+        .select("account_id")
+        .not("account_id", "is", null)
+        .in("status", ["sent", "sending"])
+        .gte("created_at", accountDayStart.toISOString())
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAll((from, to) =>
+      supabase
+        .from("emails")
+        .select("campaign_step")
+        .eq("campaign_id", campaign.id)
+        .in("status", ["sent", "sending"])
+        .gte("created_at", campaignDayStart.toISOString())
+        .order("id")
+        .range(from, to),
+    ),
+    leadQuery()
+      .gt("next_step", 1)
+      .order("next_send_at", { ascending: true })
+      .limit(LEADS_TO_LOAD),
+    leadQuery()
+      .eq("next_step", 1)
+      .order("next_send_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(LEADS_TO_LOAD),
   ]);
 
   const rows = (links ?? [])
@@ -116,53 +166,6 @@ export async function forecastCampaign(
       note: "Nijedan nalog kampanje nije aktivan (pauziran ili prekinut).",
     };
   }
-
-  const leadQuery = () =>
-    supabase
-      .from("campaign_leads")
-      .select(
-        "id, email, next_step, next_send_at, account_id, contacts!inner(first_name, last_name)",
-      )
-      .eq("campaign_id", campaign.id)
-      .eq("status", "active")
-      // Leadu čiji je kontakt u korpi engine ne šalje
-      .is("contacts.deleted_at", null);
-
-  const [accountSent, campaignSent, { data: followUps }, { data: fresh }] =
-    await Promise.all([
-      fetchAll((from, to) =>
-        supabase
-          .from("emails")
-          .select("account_id")
-          .in(
-            "account_id",
-            rows.map((a) => a.id),
-          )
-          .in("status", ["sent", "sending"])
-          .gte("created_at", accountDayStart.toISOString())
-          .order("id")
-          .range(from, to),
-      ),
-      fetchAll((from, to) =>
-        supabase
-          .from("emails")
-          .select("campaign_step")
-          .eq("campaign_id", campaign.id)
-          .in("status", ["sent", "sending"])
-          .gte("created_at", campaignDayStart.toISOString())
-          .order("id")
-          .range(from, to),
-      ),
-      leadQuery()
-        .gt("next_step", 1)
-        .order("next_send_at", { ascending: true })
-        .limit(LEADS_TO_LOAD),
-      leadQuery()
-        .eq("next_step", 1)
-        .order("next_send_at", { ascending: true })
-        .order("id", { ascending: true })
-        .limit(LEADS_TO_LOAD),
-    ]);
 
   const positions = new Set((steps ?? []).map((s) => s.position));
   const toSim = (lead: NonNullable<typeof fresh>[number]): SimLead => {

@@ -54,6 +54,10 @@ export async function requireUser(): Promise<CurrentUser> {
   const session = await getSession();
   if (!session?.user) redirect("/login");
 
+  // Skoro svaka strana odmah posle ovoga traži i aktivan projekat, a on ne
+  // zavisi od korisnika: upit kreće sada, a cache() ga posle samo preuzme
+  void getActiveProject();
+
   const user = await getCurrentUser();
   if (!user) redirect("/");
 
@@ -85,10 +89,11 @@ export type ProjectAccess =
 export async function checkProjectRole(
   ...roles: Role[]
 ): Promise<ProjectAccess> {
-  const user = await checkRole(...roles);
+  const [user, project] = await Promise.all([
+    checkRole(...roles),
+    getActiveProject(),
+  ]);
   if (!user) return { ok: false, error: "Nemaš dozvolu za ovu akciju." };
-
-  const project = await getActiveProject();
   if (!project) return { ok: false, error: NO_PROJECT_ERROR };
 
   return { ok: true, user, project };

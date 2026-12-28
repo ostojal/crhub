@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,6 +29,7 @@ export function BlocklistSection({
 }) {
   const [text, setText] = useState("");
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   const handleAdd = () => {
     startTransition(async () => {

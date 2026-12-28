@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -97,6 +98,7 @@ export function AddUserDialog() {
               </Button>
             </DialogClose>
             <Button type="submit" disabled={isPending}>
+              {isPending && <Spinner data-icon="inline-start" />}
               {isPending ? "Dodavanje..." : "Dodaj"}
             </Button>
           </DialogFooter>

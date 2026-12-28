@@ -1,5 +1,7 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
+import { Spinner } from "@/components/ui/spinner";
 import { DiscardDialog } from "@/components/discard-dialog";
 import { BlockedNotice } from "@/components/email/blocked-notice";
 import { Badge } from "@/components/ui/badge";
@@ -119,6 +121,7 @@ export function InboxDetail({
   const hasDraft = replying && !isEmptyHtml(body);
   useUnsavedChanges(hasDraft);
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   // Otvorena poruka se označava kao pročitana
   useEffect(() => {
@@ -409,6 +412,7 @@ export function InboxDetail({
                 isPending || (message.blocked !== null && !allowBlocked)
               }
             >
+              {isPending && <Spinner data-icon="inline-start" />}
               {isPending ? "Slanje…" : "Pošalji"}
             </Button>
             <Button

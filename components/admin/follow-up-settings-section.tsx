@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -113,6 +114,7 @@ export function FollowUpSettingsSection({
         </div>
 
         <Button size="sm" onClick={handleSave} disabled={isPending}>
+          {isPending && <Spinner data-icon="inline-start" />}
           {isPending ? "Čuvanje…" : "Sačuvaj podešavanja"}
         </Button>
       </CardContent>

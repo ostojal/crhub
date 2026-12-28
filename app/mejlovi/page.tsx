@@ -1,3 +1,4 @@
+import { PageRefresh } from "@/components/page-refresh";
 import { EmailsList, type EmailListItem } from "@/components/email/emails-list";
 import { FollowUpSections } from "@/components/email/follow-up-section";
 import { GmailConnectionCard } from "@/components/email/gmail-connection-card";
@@ -73,10 +74,18 @@ export default async function EmailsPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
-      <h1 className="mb-1 text-xl font-semibold text-foreground">Mejlovi</h1>
-      <p className="mb-6 text-sm text-foreground/60">
-        Mejlovi poslati ili zakazani iz aplikacije za projekat {project.name}.
-      </p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h1 className="mb-1 text-xl font-semibold text-foreground">
+            Mejlovi
+          </h1>
+          <p className="text-sm text-foreground/60">
+            Mejlovi poslati ili zakazani iz aplikacije za projekat{" "}
+            {project.name}.
+          </p>
+        </div>
+        <PageRefresh auto />
+      </div>
 
       <div className="mb-6 space-y-3">
         <Suspense fallback={null}>

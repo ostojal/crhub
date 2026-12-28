@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { scheduleInboxFollowUp } from "@/lib/actions/inbox";
@@ -109,6 +110,7 @@ export function FollowUpScheduler({
               onClick={submit}
               disabled={isPending || !date}
             >
+              {isPending && <Spinner data-icon="inline-start" />}
               {isPending ? "Čuvanje…" : "Zakaži"}
             </Button>
           </div>

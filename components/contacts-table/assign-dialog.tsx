@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -238,6 +239,7 @@ function AssignDialogInner({
             </Button>
           </DialogClose>
           <Button onClick={handleSubmit} disabled={isPending || !userId}>
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Dodeljivanje..." : "Dodeli"}
           </Button>
         </DialogFooter>

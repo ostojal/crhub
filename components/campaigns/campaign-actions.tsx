@@ -1,7 +1,9 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { LaunchDialog } from "@/components/campaigns/launch-dialog";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +36,7 @@ export function CampaignActions({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
   const [launching, setLaunching] = useState(false);
 
   const changeStatus = (next: "active" | "paused") => {
@@ -88,7 +91,11 @@ export function CampaignActions({
           disabled={isPending}
           onClick={() => changeStatus("paused")}
         >
-          <PauseIcon data-icon="inline-start" />
+          {isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <PauseIcon data-icon="inline-start" />
+          )}
           Pauziraj
         </Button>
       ) : (

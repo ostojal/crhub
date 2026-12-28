@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -245,6 +246,7 @@ function DeleteUserButton({
             onClick={handleDelete}
             disabled={isPending}
           >
+            {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Brisanje..." : "Obriši"}
           </Button>
         </DialogFooter>

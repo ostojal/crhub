@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -143,7 +144,11 @@ function Group({
           disabled={isPending || others.length === 0}
           onClick={() => setConfirming(true)}
         >
-          <MergeIcon data-icon="inline-start" />
+          {isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <MergeIcon data-icon="inline-start" />
+          )}
           {isPending ? "Spajanje…" : "Spoji"}
         </Button>
       </div>

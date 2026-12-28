@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,6 +45,7 @@ export function TrashList({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [purging, setPurging] = useState(false);
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   if (contacts.length === 0) {
     return (

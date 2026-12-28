@@ -1,5 +1,6 @@
 "use client";
 
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -344,6 +345,7 @@ export function ImportContactsDialog({
             onClick={runImport}
             disabled={!!progress || rows.length === 0 || !hasIdentity}
           >
+            {progress && <Spinner data-icon="inline-start" />}
             {progress ? "Uvoz…" : `Uvezi ${dataRows.length || ""}`.trim()}
           </Button>
         </DialogFooter>

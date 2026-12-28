@@ -1,5 +1,6 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { TaskDialog, type TeamMember } from "@/components/tasks/task-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -84,6 +85,7 @@ export function TaskList({
   const router = useRouter();
   const [dialog, setDialog] = useState<TaskItem | "new" | null>(null);
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   const run = (action: () => ReturnType<typeof deleteTask>) => {
     startTransition(async () => {

@@ -1,6 +1,8 @@
 "use client";
 
+import { useProgress } from "@/lib/progress";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +28,7 @@ export function ProjectSwitcher({
   activeSlug: string | null;
 }) {
   const [isPending, startTransition] = useTransition();
+  useProgress(isPending);
 
   if (projects.length === 0) return null;
 
@@ -53,7 +56,11 @@ export function ProjectSwitcher({
           aria-label={`Projekat: ${label}`}
         >
           <span className="max-w-24 truncate sm:max-w-32">{label}</span>
-          <ChevronsUpDownIcon data-icon="inline-end" />
+          {isPending ? (
+            <Spinner data-icon="inline-end" />
+          ) : (
+            <ChevronsUpDownIcon data-icon="inline-end" />
+          )}
         </Button>
       </DropdownMenuTrigger>
 
