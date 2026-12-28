@@ -1,6 +1,7 @@
 import { signOut } from "@/auth";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { disablePush } from "@/lib/actions/push";
 import { APP_NAME, ROLE_LABELS } from "@/lib/constants";
 import { getCurrentUser, getSession } from "@/lib/dal";
 import { NAV_LINKS } from "@/lib/nav";
@@ -11,6 +12,7 @@ import { FdLogo } from "./fd-logo";
 import { BottomNav } from "./bottom-nav";
 import { MainNav } from "./main-nav";
 import { NotificationBell } from "./notifications/notification-bell";
+import { NotificationsProvider } from "./notifications/notifications-provider";
 import { QuickSearch } from "./quick-search";
 import { Button } from "./ui/button";
 import {
@@ -37,9 +39,9 @@ export default async function Navbar() {
   const { name, email, image } = session.user;
   const initial = (name ?? email ?? "?").charAt(0).toUpperCase();
 
-  return (
+  const content = (
     <>
-      <header className="sticky top-0 z-20 border-b border-foreground/10 bg-background/90 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-foreground/10 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur">
         <nav
           aria-label="Glavna navigacija"
           className="mx-auto flex h-14 max-w-[96rem] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-4"
@@ -115,6 +117,7 @@ export default async function Navbar() {
                 <form
                   action={async () => {
                     "use server";
+                    await disablePush();
                     await signOut({ redirectTo: "/login" });
                   }}
                 >
@@ -136,5 +139,14 @@ export default async function Navbar() {
       </header>
       {links.length > 0 && <BottomNav links={links} />}
     </>
+  );
+
+  // Nalog na čekanju nema obaveštenja, pa se za njega ni ne proveravaju
+  if (!user) return content;
+
+  return (
+    <NotificationsProvider projectSlug={activeProject?.slug ?? null}>
+      {content}
+    </NotificationsProvider>
   );
 }

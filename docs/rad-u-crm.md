@@ -48,11 +48,39 @@ ispravnog naloga za kampanje.
 
 ## Obaveštenja (zvonce)
 
-- stigao je odgovor;
+- stigao je odgovor, uključujući automatske („van kancelarije”);
 - mejl nije poslat ili nije isporučen;
 - nalog za slanje je prekinut ili je dugo na pauzi;
 - automatski poslovi ne rade (nisu se javili duže od 10 minuta) — to vidi
   administrator, uz uputstvo šta da proveri.
+
+### Na telefonu (push)
+
+Svaki odgovor može da stigne i kao obaveštenje na telefon ili računar: i na
+mejl iz kampanje i na ručno poslat mejl, uključujući automatske odgovore.
+Neisporučeni mejlovi i ostalo stižu samo u zvonce. Dobijaju ga pošiljalac (kod
+kampanje njen vlasnik) i ljudi kojima je kontakt dodeljen.
+
+Podešavanje (jednom):
+
+1. Pokreni `db/2026-12-3-push.sql` u Supabase SQL editoru.
+2. Napravi ključeve sa `npx web-push generate-vapid-keys` i upiši ih na Vercelu
+   kao `VAPID_PUBLIC_KEY` i `VAPID_PRIVATE_KEY`. `APP_URL` mora da bude pravi
+   `https` domen, inače Apple odbija poruke.
+3. Ponovo objavi aplikaciju.
+
+Ako se ključevi kasnije promene, svako mora ponovo da uključi obaveštenja.
+
+Na iPhone-u (iOS 16.4 ili noviji):
+
+1. Otvori sajt u Safariju → **Podeli** → **Dodaj na početni ekran**.
+2. Uđi preko te ikonice i prijavi se. U običnoj Safari kartici ne radi.
+3. Zvonce → **Uključi obaveštenja na ovom uređaju** → dozvoli. Odmah stiže
+   probno obaveštenje.
+
+Odgovori na mejlove iz kampanja stižu do 5-6 minuta posle mejla, a na ručno
+poslate do sat vremena, jer se tako često proverava pošta. Odjava iz aplikacije
+isključuje obaveštenja na tom uređaju.
 
 ## Korpa i istorija izmena
 

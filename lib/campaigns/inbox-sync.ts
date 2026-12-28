@@ -389,15 +389,16 @@ export async function recordInbound(
     });
   }
 
-  if (match.kind === "reply") {
-    await notify(supabase, await replyWatchers(supabase, email), {
-      kind: "reply",
-      title: `Odgovor: ${message.fromName || message.fromEmail}`,
-      body: message.snippet ?? message.subject,
-      href: `/inbox?m=${inserted.id}`,
-      dedupeKey: `inbox:${inserted.id}`,
-    });
-  }
+  // Javlja se svaki odgovor, i automatski („van kancelarije”)
+  const label = match.kind === "auto_reply" ? "Automatski odgovor" : "Odgovor";
+  await notify(supabase, await replyWatchers(supabase, email), {
+    kind: "reply",
+    title: `${label}: ${message.fromName || message.fromEmail}`,
+    body: message.snippet || message.subject,
+    href: `/inbox?m=${inserted.id}`,
+    dedupeKey: `inbox:${inserted.id}`,
+    pushUrl: `/api/inbox/${inserted.id}/open`,
+  });
 
   return true;
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Database, NotificationKind } from "@/lib/database.types";
+import { pushToUsers } from "@/lib/push";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -13,6 +14,8 @@ export type NewNotification = {
   href?: string | null;
   // Isti ključ se istoj osobi javlja samo jednom
   dedupeKey?: string | null;
+  // Šalje se i na uređaje na kojima je push uključen; dodir otvara ovu putanju
+  pushUrl?: string;
 };
 
 // Nikad ne baca: obaveštenje je dodatak, ne sme da obori posao koji ga šalje
@@ -24,18 +27,38 @@ export async function notify(
   const ids = [...new Set(userIds.filter((id): id is number => !!id))];
   if (ids.length === 0) return;
 
-  const { error } = await supabase.from("notifications").upsert(
-    ids.map((userId) => ({
-      user_id: userId,
-      kind: item.kind,
-      title: item.title.slice(0, 200),
-      body: item.body?.slice(0, 500) ?? null,
-      href: item.href ?? null,
-      dedupe_key: item.dedupeKey ?? null,
-    })),
-    { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
-  );
-  if (error) console.error(`[notifications] Upis nije uspeo: ${error.message}`);
+  const { data: created, error } = await supabase
+    .from("notifications")
+    .upsert(
+      ids.map((userId) => ({
+        user_id: userId,
+        kind: item.kind,
+        title: item.title.slice(0, 200),
+        body: item.body?.slice(0, 500) ?? null,
+        href: item.href ?? null,
+        dedupe_key: item.dedupeKey ?? null,
+      })),
+      { onConflict: "user_id,dedupe_key", ignoreDuplicates: true },
+    )
+    // Vraćaju se samo novi redovi, pa se ni push ne ponavlja
+    .select("user_id");
+  if (error) {
+    console.error(`[notifications] Upis nije uspeo: ${error.message}`);
+    return;
+  }
+
+  if (item.pushUrl) {
+    await pushToUsers(
+      supabase,
+      (created ?? []).map((row) => row.user_id),
+      {
+        title: item.title.slice(0, 200),
+        body: item.body?.slice(0, 500),
+        url: item.pushUrl,
+        tag: item.dedupeKey,
+      },
+    );
+  }
 }
 
 // Admini i urednici — oni vide zajednički Inbox i kampanje

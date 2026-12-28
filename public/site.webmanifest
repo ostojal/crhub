@@ -1,6 +1,9 @@
 {
   "name": "CR HUB",
   "short_name": "CR HUB",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

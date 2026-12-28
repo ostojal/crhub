@@ -24,7 +24,7 @@ export type NavLink = {
   // Administracija ide u padajući meni "Podešavanja", da traka ne bude
   // pretrpana
   group?: "settings";
-  // Stalno vidljiva u donjoj traci na telefonu; ostale su pod "Meni"
+  // Stalno vidljiva u donjoj traci na telefonu; ostale su pod "Još"
   bottom?: boolean;
 };
 
