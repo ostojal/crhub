@@ -400,8 +400,8 @@ export function CampaignSettingsForm({
             onChange={setTextOnly}
             title="Šalji kao čist tekst"
           >
-            Mejl izgleda kao otkucan u Gmail-u ili Outlook-u: bez formatiranja,
-            slika i praćenja. Najbolja isporučivost za lične, pojedinačne
+            Mejl odlazi bez formatiranja, slika i praćenja — i potpis gubi logo,
+            boje i raspored. Najbolja isporučivost za lične, pojedinačne
             mejlove.
           </Toggle>
           <Toggle

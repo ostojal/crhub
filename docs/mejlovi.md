@@ -118,6 +118,9 @@ nalog.
   kurziv, podvučeno, veličina fonta, liste, linkovi, slike). Slika se nalepi
   (Ctrl+V) ili ubaci dugmetom; najviše 1 MB po slici, jer telo poruke putuje
   kroz server akciju koju Vercel ograničava na 4.5 MB.
+- Potpis se kopira iz **Gmail podešavanja** (Settings → Signature). Slike iz
+  potpisa kopiranog iz _mejla_ zaključane su za Gmail prijavu, pa na njihovom
+  mestu ostaje žuto polje — klik na njega bira sliku sa računara.
 - Poruka se šalje kao `multipart/alternative` (HTML + čist tekst za klijente
   bez HTML-a); slike iz teksta postaju `cid:` delovi poruke, jer mejl klijenti
   blokiraju `data:` slike. Stariji šabloni pisani kao čist tekst i dalje rade —
