@@ -43,6 +43,7 @@ import {
   MailIcon,
   ReplyIcon,
 } from "lucide-react";
+import { refreshNotifications } from "@/components/notifications/notifications-provider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
@@ -122,7 +123,10 @@ export function InboxDetail({
   // Otvorena poruka se označava kao pročitana
   useEffect(() => {
     if (message.isRead) return;
-    markInboxRead([message.id], true).then(() => router.refresh());
+    markInboxRead([message.id], true).then(() => {
+      router.refresh();
+      refreshNotifications();
+    });
   }, [message.id, message.isRead, router]);
 
   const changeLabel = (value: string) => {
@@ -165,8 +169,10 @@ export function InboxDetail({
   const markUnread = () =>
     startTransition(async () => {
       const result = await markInboxRead([message.id], false);
-      if (result.ok) router.push(backHref);
-      else toast.error(result.error);
+      if (result.ok) {
+        refreshNotifications();
+        router.push(backHref);
+      } else toast.error(result.error);
     });
 
   const canReplyHere = canReply && message.kind !== "bounce";

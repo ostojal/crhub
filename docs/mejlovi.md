@@ -77,6 +77,8 @@ U SQL editoru pokreni redom:
 6. `db/campaigns.sql` — kampanje i Inbox. Vidi `docs/kampanje.md`.
 7. `db/2026-12-1-status.sql`, pa **posebno** `db/2026-12-2-unapredjenja.sql`.
    Vidi `docs/rad-u-crm.md`.
+8. `db/2026-12-3-push.sql` — obaveštenja na telefonu. Vidi
+   `docs/rad-u-crm.md`.
 
 Sve skripte su idempotentne.
 

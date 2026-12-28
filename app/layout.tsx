@@ -2,7 +2,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { APP_NAME } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { SessionProvider } from "next-auth/react";
 import { Roboto, Roboto_Slab } from "next/font/google";
 import { headers } from "next/headers";
@@ -35,6 +35,20 @@ export const metadata: Metadata = {
   },
 
   manifest: "/site.webmanifest",
+
+  // Dodato na početni ekran iPhone-a: ime ispod ikonice i statusna traka
+  appleWebApp: { title: APP_NAME, statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  // Bez ovoga iOS ne javlja koliko mesta zauzima crtica na dnu ekrana
+  // (safe-area-inset), pa bi prekrila donju traku
+  viewportFit: "cover",
+  // Iste boje kao --background u globals.css
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+  ],
 };
 
 export default async function RootLayout({

@@ -272,6 +272,16 @@ export type NotificationRow = {
   created_at: string;
 };
 
+// Uređaj na kom su uključena push obaveštenja (db/2026-12-3-push.sql)
+export type PushSubscriptionRow = {
+  id: number;
+  user_id: number;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  created_at: string;
+};
+
 export type CronName = "emails" | "campaigns";
 
 export type CronHeartbeatRow = {
@@ -980,6 +990,11 @@ export interface Database {
         NotificationRow,
         "user_id" | "kind" | "title",
         [Rel<"notifications_user_id_fkey", "user_id", "users">]
+      >;
+      push_subscriptions: TableDef<
+        PushSubscriptionRow,
+        "user_id" | "endpoint" | "p256dh" | "auth",
+        [Rel<"push_subscriptions_user_id_fkey", "user_id", "users">]
       >;
       cron_heartbeats: TableDef<CronHeartbeatRow, "name">;
       audit_log: TableDef<

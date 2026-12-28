@@ -24,6 +24,8 @@ function contentSecurityPolicy(nonce: string): string {
     "font-src 'self' data:",
     `connect-src 'self' https:${isDev ? " http: ws:" : ""}`,
     "frame-src 'self'",
+    // Service worker za push obaveštenja (public/sw.js)
+    "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     // Prijava je forma koja preusmerava na Google

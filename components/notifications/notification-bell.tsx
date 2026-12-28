@@ -5,12 +5,12 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { markNotificationsRead } from "@/lib/actions/notifications";
 import type { NotificationKind } from "@/lib/database.types";
 import { formatRelative } from "@/lib/dates";
-import type { NotificationsPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   BellIcon,
@@ -21,10 +21,9 @@ import {
   TriangleAlertIcon,
   UnplugIcon,
 } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-
-const POLL_MS = 60_000;
+import { useRouter } from "next/navigation";
+import { useNotifications } from "./notifications-provider";
+import { PushToggle } from "./push-toggle";
 
 const ICONS: Record<NotificationKind, typeof BellIcon> = {
   reply: ReplyIcon,
@@ -37,30 +36,7 @@ const ICONS: Record<NotificationKind, typeof BellIcon> = {
 
 export function NotificationBell() {
   const router = useRouter();
-  const pathname = usePathname();
-  const [data, setData] = useState<NotificationsPayload | null>(null);
-
-  const load = useCallback(async () => {
-    if (document.visibilityState !== "visible") return;
-    try {
-      const response = await fetch("/api/notifications", { cache: "no-store" });
-      if (response.ok) setData((await response.json()) as NotificationsPayload);
-    } catch {
-      // Bez mreže ostaje poslednje poznato stanje; sledeći krug pokušava opet
-    }
-  }, []);
-
-  useEffect(() => {
-    // Prvi poziv ide posle iscrtavanja stranice, da je ne usporava
-    const first = window.setTimeout(load, 300);
-    const timer = window.setInterval(load, POLL_MS);
-    document.addEventListener("visibilitychange", load);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", load);
-    };
-  }, [load, pathname]);
+  const { data, setData, load } = useNotifications();
 
   const unread = data?.unread ?? 0;
   const alerts = data?.alerts ?? [];
@@ -188,6 +164,17 @@ export function NotificationBell() {
               </DropdownMenuItem>
             );
           })
+        )}
+
+        {data?.push && (
+          <>
+            <DropdownMenuSeparator />
+            <PushToggle
+              publicKey={data.push.publicKey}
+              enabled={data.push.enabled}
+              onChange={load}
+            />
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

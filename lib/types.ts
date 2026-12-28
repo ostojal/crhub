@@ -15,7 +15,11 @@ export type NotificationItem = {
 
 export type NotificationsPayload = {
   unread: number;
+  // Nepročitane poruke u Inboxu aktivnog projekta (brojač na donjoj traci)
+  inboxUnread: number;
   items: NotificationItem[];
   // Stanje sistema (samo za admina); ne može da se označi kao pročitano
   alerts: { title: string; body: string }[];
+  // Push na ovom uređaju; null dok VAPID ključevi nisu podešeni
+  push: { publicKey: string; enabled: boolean } | null;
 };

@@ -1,0 +1,130 @@
+import "server-only";
+
+import { ROLES } from "@/lib/constants";
+import type { Database } from "@/lib/database.types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { sendNotification, WebPushError } from "web-push";
+
+type Client = SupabaseClient<Database>;
+
+// Pamti koji red u push_subscriptions pripada ovom uređaju, da bi se pri
+// odjavi znalo šta da se obriše
+export const PUSH_COOKIE = "crhub_push";
+export const PUSH_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+// Slanje ide iz cron posla koji ima ograničeno vreme
+const TIMEOUT_MS = 4_000;
+// Uređaj koji je ugašen duže od ovoga ne dobija staro obaveštenje
+const TTL_SECONDS = 24 * 60 * 60;
+
+export type PushDevice = {
+  id: number;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+};
+
+export type PushMessage = {
+  title: string;
+  body?: string | null;
+  // Putanja koja se otvara na dodir
+  url?: string | null;
+  // Novo obaveštenje sa istom oznakom zamenjuje prethodno
+  tag?: string | null;
+};
+
+function vapidDetails() {
+  const publicKey = process.env.VAPID_PUBLIC_KEY;
+  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  const subject = process.env.APP_URL;
+  if (!publicKey || !privateKey || !subject) return null;
+  return { publicKey, privateKey, subject };
+}
+
+// Null dok ključevi nisu podešeni — tada se push nigde ne nudi i ne šalje
+export function pushPublicKey(): string | null {
+  return vapidDetails()?.publicKey ?? null;
+}
+
+const PUSH_HOSTS = ["fcm.googleapis.com", "updates.push.services.mozilla.com"];
+const PUSH_HOST_SUFFIXES = [".push.apple.com", ".notify.windows.com"];
+
+// Adresu šalje pretraživač, a server na nju šalje zahtev, pa se primaju samo
+// poznati servisi (inače bi mogla da se podmetne interna adresa)
+export function isPushEndpoint(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2000) return false;
+  try {
+    const { protocol, hostname, port } = new URL(value);
+    return (
+      protocol === "https:" &&
+      port === "" &&
+      (PUSH_HOSTS.includes(hostname) ||
+        PUSH_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix)))
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Nikad ne baca. Vraća true ako je servis primio poruku.
+export async function sendToDevice(
+  supabase: Client,
+  device: PushDevice,
+  message: PushMessage,
+): Promise<boolean> {
+  const vapid = vapidDetails();
+  if (!vapid) return false;
+
+  try {
+    await sendNotification(
+      {
+        endpoint: device.endpoint,
+        keys: { p256dh: device.p256dh, auth: device.auth },
+      },
+      JSON.stringify(message),
+      {
+        vapidDetails: vapid,
+        TTL: TTL_SECONDS,
+        urgency: "high",
+        timeout: TIMEOUT_MS,
+      },
+    );
+    return true;
+  } catch (error) {
+    const status = error instanceof WebPushError ? error.statusCode : null;
+    // Aplikacija je obrisana sa uređaja ili su obaveštenja ugašena
+    if (status === 404 || status === 410) {
+      await supabase.from("push_subscriptions").delete().eq("id", device.id);
+    } else {
+      console.error(
+        `[push] Slanje nije uspelo${status ? ` (${status})` : ""}:`,
+        error instanceof WebPushError ? error.body : error,
+      );
+    }
+    return false;
+  }
+}
+
+// Svi uređaji datih ljudi. Nikad ne baca, iz istog razloga kao notify().
+export async function pushToUsers(
+  supabase: Client,
+  userIds: number[],
+  message: PushMessage,
+): Promise<void> {
+  if (userIds.length === 0 || !vapidDetails()) return;
+
+  // Kome je ukinut pristup aplikaciji, ne sme više da dobija sadržaj mejlova
+  const { data, error } = await supabase
+    .from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth, users!inner(role)")
+    .in("user_id", userIds)
+    .in("users.role", [...ROLES]);
+  if (error) {
+    console.error(`[push] Čitanje uređaja nije uspelo: ${error.message}`);
+    return;
+  }
+
+  await Promise.all(
+    (data ?? []).map((device) => sendToDevice(supabase, device, message)),
+  );
+}
