@@ -5,6 +5,8 @@ import {
   InfoIcon,
   MegaphoneIcon,
   PhoneOutgoingIcon,
+  SparklesIcon,
+  TagIcon,
   Trash2Icon,
   UserRoundMinus,
   UserRoundPlusIcon,
@@ -33,6 +35,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { LabelPicker } from "@/components/contacts/label-picker";
+import type { ContactCategory, InterestTag } from "@/lib/constants";
 import Link from "next/link";
 import { Button } from "../ui/button";
 import { contactName, type ContactRow } from "./columns";
@@ -43,6 +47,8 @@ export function ContactBulkActions({
   contacts,
   viewer,
   campaigns,
+  categories,
+  tags,
   onAssign,
   onEditStatus,
   onLog,
@@ -51,6 +57,8 @@ export function ContactBulkActions({
   contacts: ContactRow[];
   viewer: "admin" | "editor";
   campaigns: { id: number; name: string }[];
+  categories: ContactCategory[];
+  tags: InterestTag[];
   onAssign: (contacts: ContactRow[]) => void;
   onEditStatus: (contacts: ContactRow[]) => void;
   onLog: (contacts: ContactRow[]) => void;
@@ -138,6 +146,37 @@ export function ContactBulkActions({
         <InfoIcon data-icon="inline-start" />
         Promeni status
       </Button>
+
+      <LabelPicker
+        kind="tag"
+        contactIds={contacts.map((c) => c.id)}
+        options={tags}
+        canCreate={isAdmin}
+        onDone={onDone}
+        trigger={
+          <Button size="sm" variant="outline">
+            <SparklesIcon data-icon="inline-start" />
+            Interesovanje
+          </Button>
+        }
+      />
+
+      {/* Kategorija je podatak o kontaktu, a njih menja samo admin */}
+      {isAdmin && (
+        <LabelPicker
+          kind="category"
+          contactIds={contacts.map((c) => c.id)}
+          options={categories}
+          canCreate
+          onDone={onDone}
+          trigger={
+            <Button size="sm" variant="outline">
+              <TagIcon data-icon="inline-start" />
+              Kategorija
+            </Button>
+          }
+        />
+      )}
 
       <Button
         size="sm"

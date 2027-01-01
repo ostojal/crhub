@@ -81,6 +81,7 @@ import {
 import type { LeadStatus } from "@/lib/database.types";
 import { LinkPending } from "@/components/link-pending";
 import { SelectionBar } from "@/components/selection-bar";
+import { useRowSelect, withSelection } from "@/lib/use-row-select";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatRelative, plural } from "@/lib/dates";
 import {
@@ -262,6 +263,13 @@ export function LeadsSection({
       return next;
     });
 
+  const rowProps = useRowSelect({
+    ids: leads.map((lead) => lead.id),
+    isSelected: (id) => selected.has(id),
+    onChange: (on, off) =>
+      setSelected((current) => withSelection(current, on, off)),
+  });
+
   const runAction = (action: LeadAction) => {
     const ids = [...selected];
     startTransition(async () => {
@@ -429,6 +437,7 @@ export function LeadsSection({
                   <TableRow
                     key={lead.id}
                     data-state={selected.has(lead.id) ? "selected" : undefined}
+                    {...rowProps(lead.id)}
                   >
                     <TableCell>
                       <Checkbox
@@ -495,7 +504,7 @@ export function LeadsSection({
               Izaberi sve ({total})
             </label>
             {leads.map((lead) => (
-              <MobileCard key={lead.id}>
+              <MobileCard key={lead.id} {...rowProps(lead.id)}>
                 <div className="mb-1 flex items-start gap-3">
                   <Checkbox
                     className="mt-0.5"

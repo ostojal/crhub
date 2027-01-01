@@ -22,6 +22,14 @@ export async function createCategory(
   return createLabel(CATEGORY_LIST, label, color);
 }
 
+// Ručno upisana kategorija na kontaktu: postojeća sa istim nazivom se koristi
+export async function ensureCategory(
+  label: string,
+): Promise<{ ok: true; value: string } | { ok: false; error: string }> {
+  if (!(await checkRole("admin"))) return { ok: false, error: NO_PERMISSION };
+  return createLabel(CATEGORY_LIST, label, null, true);
+}
+
 export async function updateCategory(
   value: string,
   label: string,

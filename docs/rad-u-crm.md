@@ -20,6 +20,22 @@ uključen RLS.
 Novi cron posao **nije potreban**: dnevni pregled šalje isti posao koji šalje
 zakazane mejlove.
 
+## Izbor više kontakata
+
+Kvadratić bira jedan red. **Cmd** (na Windows-u Ctrl) **+ klik** bilo gde na red
+dodaje ga ili skida, a **Shift + klik** bira sve od poslednjeg kliknutog reda.
+Radi u Kontaktima, Mojim kontaktima, leadovima kampanje i Korpi. Izbor u
+Kontaktima ostaje i kad se promeni strana.
+
+Traka iznad tabele menja sve izabrane odjednom: pristup, status, interesovanje,
+kategoriju, kontaktiranje i kampanju.
+
+## Kategorije
+
+Kategorija stoji na samom kontaktu i važi na svim projektima. Administrator je
+menja klikom u koloni **Kategorija**, a odatle može i da upiše novu (**Nova
+kategorija…**). Urednik je samo vidi.
+
 ## Oznake interesovanja
 
 Oznaka stoji na kontaktu po projektu i vidi se kao kolona **Interesovanje** u

@@ -3,7 +3,7 @@ import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
 import { dashValue, SortableColumnHeader } from "@/components/data-table";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
-import { InterestPicker } from "@/components/contacts/interest-picker";
+import { LabelPicker } from "@/components/contacts/label-picker";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { ContactCategory, InterestTag, Role } from "@/lib/constants";
@@ -224,10 +224,11 @@ export function buildContactColumns({
       accessorFn: (row) => row.contact_status?.[0]?.interest_tag ?? null,
       header: "Interesovanje",
       cell: ({ row }) => (
-        <InterestPicker
-          contactId={row.original.id}
-          tag={row.original.contact_status?.[0]?.interest_tag}
-          tags={tags}
+        <LabelPicker
+          kind="tag"
+          contactIds={[row.original.id]}
+          value={row.original.contact_status?.[0]?.interest_tag}
+          options={tags}
           canCreate={viewer === "admin"}
         />
       ),
@@ -237,8 +238,20 @@ export function buildContactColumns({
       id: "category",
       accessorKey: "category",
       header: "Kategorija",
-      cell: ({ getValue }) => {
+      cell: ({ row, getValue }) => {
         const value = getValue<string | null>();
+        // Podatke kontakta menja samo admin; urednik vidi oznaku
+        if (viewer === "admin") {
+          return (
+            <LabelPicker
+              kind="category"
+              contactIds={[row.original.id]}
+              value={value}
+              options={categories}
+              canCreate
+            />
+          );
+        }
         const category = categories.find((c) => c.value === value);
         if (!category) {
           return <span className="text-muted-foreground">-</span>;

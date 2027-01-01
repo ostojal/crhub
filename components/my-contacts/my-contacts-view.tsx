@@ -1,5 +1,6 @@
 "use client";
 
+import { useRowSelect, withSelection } from "@/lib/use-row-select";
 import { ContactLink } from "@/components/contact-link";
 import { CategoryBadge } from "@/components/category-badge";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
@@ -141,15 +142,8 @@ export function MyContactsView({
     [...pending, ...(contactedOpen ? contacted : [])].map((c) => c.id),
   );
 
-  const toggle = (ids: number[], on: boolean) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      for (const id of ids) {
-        if (on) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
+  const select = (on: number[], off: number[]) =>
+    setSelected((current) => withSelection(current, on, off));
 
   const target = (contact: MyContact): LogContact => ({
     id: contact.id,
@@ -164,7 +158,7 @@ export function MyContactsView({
         key,
         desc: current.key === key ? !current.desc : key === "assigned_at",
       })),
-    onToggle: toggle,
+    onSelect: select,
     onCompose: (contact: MyContact) => setComposeTarget(target(contact)),
     onLog: (contact: MyContact) => setLogTargets([target(contact)]),
   };
@@ -275,7 +269,7 @@ function ContactList({
   selected,
   sort,
   onSort,
-  onToggle,
+  onSelect,
   onCompose,
   onLog,
 }: {
@@ -284,7 +278,7 @@ function ContactList({
   selected: ReadonlySet<number>;
   sort: Sort;
   onSort: (key: Sort["key"]) => void;
-  onToggle: (ids: number[], on: boolean) => void;
+  onSelect: (on: number[], off: number[]) => void;
   onCompose: (contact: MyContact) => void;
   onLog: (contact: MyContact) => void;
 }) {
@@ -293,11 +287,19 @@ function ContactList({
   const picked = visible.filter((c) => selected.has(c.id)).length;
   const allPicked = picked === visible.length;
 
+  const toggle = (ids: number[], on: boolean) =>
+    onSelect(on ? ids : [], on ? [] : ids);
+  const rowProps = useRowSelect({
+    ids: visible.map((c) => c.id),
+    isSelected: (id) => selected.has(id),
+    onChange: onSelect,
+  });
+
   const selectAll = (
     <Checkbox
       checked={allPicked || (picked > 0 && "indeterminate")}
       onCheckedChange={(value) =>
-        onToggle(
+        toggle(
           visible.map((c) => c.id),
           value === true,
         )
@@ -351,7 +353,8 @@ function ContactList({
             contact={contact}
             name={displayName(contact)}
             selected={selected.has(contact.id)}
-            onSelect={(on) => onToggle([contact.id], on)}
+            onSelect={(on) => toggle([contact.id], on)}
+            rowProps={rowProps(contact.id)}
             badges={badges(contact)}
             meta={`Dodeljen ${formatDate(contact.assigned_at)}`}
             onCompose={() => onCompose(contact)}
@@ -384,12 +387,13 @@ function ContactList({
                 <TableRow
                   key={contact.id}
                   data-state={selected.has(contact.id) ? "selected" : undefined}
+                  {...rowProps(contact.id)}
                 >
                   <TableCell>
                     <Checkbox
                       checked={selected.has(contact.id)}
                       onCheckedChange={(value) =>
-                        onToggle([contact.id], value === true)
+                        toggle([contact.id], value === true)
                       }
                       aria-label={`Izaberi kontakt ${name}`}
                     />

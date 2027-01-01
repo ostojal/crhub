@@ -19,6 +19,7 @@ import {
   restoreDeletedContacts,
 } from "@/lib/actions/contacts";
 import { formatDateTime } from "@/lib/dates";
+import { useRowSelect, withSelection } from "@/lib/use-row-select";
 import { RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -46,6 +47,13 @@ export function TrashList({
   const [purging, setPurging] = useState(false);
   const [isPending, startTransition] = useTransition();
   useProgress(isPending);
+
+  const rowProps = useRowSelect({
+    ids: contacts.map((c) => c.id),
+    isSelected: (id) => selected.has(id),
+    onChange: (on, off) =>
+      setSelected((current) => withSelection(current, on, off)),
+  });
 
   if (contacts.length === 0) {
     return (
@@ -112,7 +120,11 @@ export function TrashList({
 
       <ul className="divide-y rounded-md border">
         {contacts.map((contact) => (
-          <li key={contact.id} className="flex items-start gap-3 p-3 text-sm">
+          <li
+            key={contact.id}
+            className="flex items-start gap-3 p-3 text-sm"
+            {...rowProps(contact.id)}
+          >
             <Checkbox
               className="mt-0.5"
               checked={selected.has(contact.id)}
