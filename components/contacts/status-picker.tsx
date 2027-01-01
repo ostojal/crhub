@@ -65,7 +65,7 @@ export function StatusPicker({
           <ChevronDownIcon aria-hidden className="ml-0.5 size-3 opacity-60" />
         </StatusBadge>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-max">
+      <DropdownMenuContent align="start">
         <DropdownMenuLabel className="text-xs text-muted-foreground">
           Promeni status
         </DropdownMenuLabel>

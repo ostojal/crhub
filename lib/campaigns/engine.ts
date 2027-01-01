@@ -32,7 +32,8 @@ import {
   unresolvedPlaceholders,
 } from "./render";
 import { CLOSED_CONTACT_STATUSES, maxIntervalOf } from "./constants";
-import { isInSendWindow, startOfZonedDay } from "./time";
+import { hasTerm, isOffDay, NO_TERM } from "./lead-term";
+import { isInSendHours, startOfZonedDay, zonedIsoDay } from "./time";
 import {
   newTrackingToken,
   openPixelHtml,
@@ -116,8 +117,18 @@ export async function processCampaigns(
   };
 
   // Nasumičan redosled: kad krug ne stigne sve, ne čeka uvek ista kampanja
+  const open = await Promise.all(
+    (campaigns ?? []).map(
+      async (c) =>
+        !c.projects?.archived &&
+        isInSendHours(c, now) &&
+        // Na dan kada kampanja ne šalje radi se samo ako neki lead ima termin
+        // baš za danas
+        (!isOffDay(c, now) || (await hasPlannedToday(supabase, c, now))),
+    ),
+  );
   const running = (campaigns ?? [])
-    .filter((c) => !c.projects?.archived && isInSendWindow(c, now))
+    .filter((_, index) => open[index])
     .sort(() => Math.random() - 0.5);
   if (running.length === 0) return result;
 
@@ -151,6 +162,36 @@ export async function processCampaigns(
   }
 
   return result;
+}
+
+// Leadovi čiji termin (lib/campaigns/lead-term.ts) obuhvata današnji dan i
+// kojima je vreme. Na dan kada kampanja ne šalje idu samo oni kojima to ne
+// smeta.
+function plannedLeads<S extends string>(
+  supabase: Client,
+  campaign: CampaignRow,
+  now: Date,
+  select: S,
+) {
+  const today = zonedIsoDay(now, campaign.timezone);
+  const query = supabase
+    .from("campaign_leads")
+    .select(select)
+    .eq("campaign_id", campaign.id)
+    .eq("status", "active")
+    .lte("next_send_at", now.toISOString())
+    .lte("send_from", today)
+    .gte("send_until", today);
+  return isOffDay(campaign, now) ? query.eq("send_any_day", true) : query;
+}
+
+async function hasPlannedToday(
+  supabase: Client,
+  campaign: CampaignRow,
+  now: Date,
+): Promise<boolean> {
+  const { data } = await plannedLeads(supabase, campaign, now, "id").limit(1);
+  return !!data?.length;
 }
 
 async function loadAccountStates(
@@ -333,33 +374,54 @@ async function processCampaign(
         today.filter((e) => e.campaign_step === 1).length;
 
   if (remaining > 0 && pool.some(isUsable)) {
-    // Follow up-ovi imaju prednost — inače bi velika lista novih leadova
+    // Leadovi sa terminom za danas idu prvi, pa oni kojima termin pre ističe.
+    // Limit novih leadova ih ne zaustavlja (ručno su izabrani za ovaj dan),
+    // ali se u njega broje; dnevni limiti kampanje i naloga važe i za njih.
+    //
+    // Ostali: follow up-ovi imaju prednost, inače bi velika lista novih leadova
     // danima odlagala nastavke već započetih nizova. Čitaju se odvojeno od
     // novih leadova: follow up-ovi čiji je nalog na dnevnom limitu ne smeju
     // da zauzmu ceo red i zaustave nove leadove na slobodnim nalozima.
     const batch = Math.min(remaining, LEADS_PER_CAMPAIGN);
+    const localDay = zonedIsoDay(now, campaign.timezone);
+    const offDay = isOffDay(campaign, now);
     const dueQuery = () =>
       supabase
         .from("campaign_leads")
         .select(LEAD_SELECT)
         .eq("campaign_id", campaign.id)
         .eq("status", "active")
-        .lte("next_send_at", now.toISOString());
-    const [{ data: followUps }, { data: fresh }] = await Promise.all([
-      dueQuery()
-        .gt("next_step", 1)
-        .order("next_send_at", { ascending: true })
-        .limit(batch),
-      newRemaining > 0
-        ? dueQuery()
-            .eq("next_step", 1)
-            .order("next_send_at", { ascending: true })
-            .order("id", { ascending: true })
-            .limit(batch)
-        : Promise.resolve({ data: [] }),
-    ]);
+        .lte("next_send_at", now.toISOString())
+        // Termin koji traje ili tek dolazi vodi upit iznad; istekao se ne
+        // računa, pa lead ide po rasporedu
+        .or(`send_from.is.null,send_until.lt.${localDay}`);
+    const [{ data: planned }, { data: followUps }, { data: fresh }] =
+      await Promise.all([
+        plannedLeads(supabase, campaign, now, LEAD_SELECT)
+          .order("send_until", { ascending: true })
+          .order("next_send_at", { ascending: true })
+          .order("id", { ascending: true })
+          .limit(batch),
+        offDay
+          ? Promise.resolve({ data: [] })
+          : dueQuery()
+              .gt("next_step", 1)
+              .order("next_send_at", { ascending: true })
+              .limit(batch),
+        newRemaining > 0 && !offDay
+          ? dueQuery()
+              .eq("next_step", 1)
+              .order("next_send_at", { ascending: true })
+              .order("id", { ascending: true })
+              .limit(batch)
+          : Promise.resolve({ data: [] }),
+      ]);
 
-    const leads = [...(followUps ?? []), ...(fresh ?? [])] as LeadWithContact[];
+    const leads = [
+      ...(planned ?? []),
+      ...(followUps ?? []),
+      ...(fresh ?? []),
+    ] as unknown as LeadWithContact[];
     const closed = await closedContacts(
       supabase,
       campaign.project_id,
@@ -402,7 +464,13 @@ async function processCampaign(
         continue;
       }
 
-      if (step.position === 1 && newRemaining <= 0) continue;
+      if (
+        step.position === 1 &&
+        newRemaining <= 0 &&
+        !hasTerm(lead, localDay)
+      ) {
+        continue;
+      }
 
       // Follow up ide sa istog naloga kao prvi mejl (ista nit, isti
       // pošiljalac). Ako taj nalog više nije u kampanji ili je ugašen, preuzima
@@ -851,6 +919,8 @@ async function advanceLead(
     last_sent_at: sentAt.toISOString(),
     attempts: 0,
     last_error: null,
+    // Termin je važio za ovaj mejl
+    ...NO_TERM,
   });
 }
 

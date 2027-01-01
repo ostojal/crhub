@@ -4,9 +4,14 @@ import { sendFromAccount } from "@/lib/campaigns/accounts";
 import { findBlocked } from "@/lib/campaigns/blocklist";
 import { INBOX_LABELS } from "@/lib/campaigns/constants";
 import { scheduleLeadFollowUp } from "@/lib/campaigns/lead-schedule";
-import { COMMUNICATION_STATUSES, MAX_BODY_CHARS } from "@/lib/constants";
+import {
+  COMMUNICATION_STATUSES,
+  INTERESTED_TAG,
+  MAX_BODY_CHARS,
+} from "@/lib/constants";
 import { setContactStatus } from "@/lib/contact-status";
 import { checkRole, type CurrentUser } from "@/lib/dal";
+import { isInterestTag } from "@/lib/interest-tags";
 import { formatDateTime } from "@/lib/dates";
 import type { InboxLabel, InboxMessageRow } from "@/lib/database.types";
 import { extractInlineImages, htmlToText, isEmptyHtml } from "@/lib/email/html";
@@ -99,12 +104,13 @@ export async function setInboxLabel(
   if (error) return { ok: false, error: "Greška pri čuvanju oznake." };
 
   if (message.contact_id && message.project_id) {
-    if (label === "interested") {
+    // Oznaku je admin mogao da obriše sa spiska — tada se ne upisuje
+    if (label === "interested" && (await isInterestTag(INTERESTED_TAG))) {
       await setContactStatus(
         supabase,
         message.project_id,
         message.contact_id,
-        { interest_tag: "Bili zainteresovani" },
+        { interest_tag: INTERESTED_TAG },
         me.email,
       );
     } else if (label === "not_interested") {

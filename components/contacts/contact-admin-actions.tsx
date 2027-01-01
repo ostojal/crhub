@@ -6,7 +6,7 @@ import {
   ContactFormDialog,
 } from "@/components/contacts/contact-form-dialog";
 import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
-import type { ContactCategory } from "@/lib/constants";
+import type { ContactCategory, InterestTag } from "@/lib/constants";
 import { PencilIcon, TagIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -17,9 +17,11 @@ export function ContactAdminActions({
   currentTag,
   canEditContact,
   categories,
+  tags,
 }: {
   contact: ContactEditable;
   categories: ContactCategory[];
+  tags: InterestTag[];
   contactName: string;
   currentStatus: string | null;
   currentTag: string | null;
@@ -56,6 +58,9 @@ export function ContactAdminActions({
           contacts={[{ id: contact.id, name: contactName }]}
           currentStatus={currentStatus}
           currentTag={currentTag}
+          tags={tags}
+          // Nove oznake dodaje admin, kao i kategorije
+          canCreateTag={canEditContact}
           onClose={() => setDialog(null)}
         />
       )}

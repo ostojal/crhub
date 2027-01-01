@@ -1,7 +1,7 @@
 "use server";
 
 import { logAudit } from "@/lib/audit";
-import { sendFromAccount } from "@/lib/campaigns/accounts";
+import { effectiveDailyLimit, sendFromAccount } from "@/lib/campaigns/accounts";
 import { loadBlocklist } from "@/lib/campaigns/blocklist";
 import {
   CLOSED_CONTACT_STATUSES,
@@ -13,6 +13,7 @@ import {
   MAX_STEPS,
   MAX_SUBJECT_CHARS,
   MAX_VARIANTS,
+  maxIntervalOf,
 } from "@/lib/campaigns/constants";
 import { leadSearchTerm } from "@/lib/campaigns/lead-search";
 import {
@@ -25,7 +26,14 @@ import {
   renderCampaignText,
   spintaxSeed,
 } from "@/lib/campaigns/render";
-import { isValidTimeZone } from "@/lib/campaigns/time";
+import {
+  NO_TERM,
+  parseTerm,
+  spreadOverDays,
+  termLabel,
+  zonedDayTime,
+} from "@/lib/campaigns/lead-term";
+import { isValidTimeZone, zonedIsoDay } from "@/lib/campaigns/time";
 import { parseGender } from "@/lib/email/salutation";
 import { getContactCategories } from "@/lib/categories";
 import { COMMUNICATION_STATUSES } from "@/lib/constants";
@@ -34,7 +42,9 @@ import { checkProjectRole, type CurrentUser } from "@/lib/dal";
 import type {
   CampaignRow,
   CampaignStatus,
+  CommunicationStatus,
   Database,
+  EmailAccountRow,
   LeadStatus,
   StepVariant,
 } from "@/lib/database.types";
@@ -981,16 +991,7 @@ export async function updateCampaignLeads(
               .eq("campaign_id", id)
               .eq("status", "active")
               .in("id", part)
-          : await base
-              .update({
-                status: "active",
-                next_send_at: new Date().toISOString(),
-                attempts: 0,
-                last_error: null,
-              })
-              .eq("campaign_id", id)
-              .in("status", ["paused", "error"] as LeadStatus[])
-              .in("id", part);
+          : await resumeLeads(access, part);
     if (error) return { ok: false, error: "Greška pri izmeni leadova." };
   }
 
@@ -1001,6 +1002,287 @@ export async function updateCampaignLeads(
     remove: "Leadovi su uklonjeni iz kampanje.",
   };
   return { ok: true, message: labels[action] };
+}
+
+// Nastavak kreće odmah, osim kod leada sa terminom koji još važi — on i dalje
+// čeka svoj datum
+async function resumeLeads(
+  { supabase, campaign }: Extract<Access, { ok: true }>,
+  ids: number[],
+) {
+  const today = zonedIsoDay(new Date(), campaign.timezone);
+  const patch = { status: "active" as const, attempts: 0, last_error: null };
+  const planned = await supabase
+    .from("campaign_leads")
+    .update(patch)
+    .eq("campaign_id", campaign.id)
+    .in("status", ["paused", "error"])
+    .in("id", ids)
+    .gte("send_until", today);
+  if (planned.error) return planned;
+  return supabase
+    .from("campaign_leads")
+    .update({ ...patch, next_send_at: new Date().toISOString() })
+    .eq("campaign_id", campaign.id)
+    .in("status", ["paused", "error"])
+    .in("id", ids)
+    .or(`send_until.is.null,send_until.lt.${today}`);
+}
+
+// Koliko mejlova kampanja može da pošalje za jedan dan: njen limit, limiti
+// naloga i razmak između mejlova u okviru sati slanja
+async function dailyCapacity(
+  supabase: Client,
+  campaign: CampaignRow,
+): Promise<number> {
+  const { data } = await supabase
+    .from("campaign_accounts")
+    .select("email_accounts(*)")
+    .eq("campaign_id", campaign.id);
+  const minutes = campaign.window_end - campaign.window_start;
+  const accounts = (data ?? [])
+    .map((row) => row.email_accounts as EmailAccountRow | null)
+    .filter((a): a is EmailAccountRow => a?.status === "active")
+    .map((a) => {
+      const interval = (a.min_interval_minutes + maxIntervalOf(a)) / 2;
+      return Math.min(
+        effectiveDailyLimit(a),
+        Math.ceil(minutes / Math.max(1, interval)),
+      );
+    });
+  return Math.min(
+    campaign.daily_limit,
+    accounts.reduce((sum, n) => sum + n, 0),
+  );
+}
+
+// Termin za izabrane leadove: sledeći mejl im ide tog datuma (ili u rasponu),
+// ispred rasporeda kampanje. Pauzirani i zaustavljeni se ponovo uključuju.
+export async function scheduleCampaignLeads(
+  id: number,
+  leadIds: number[],
+  input: { from: string; until: string; anyDay: boolean },
+): Promise<ActionResult> {
+  const access = await campaignAccess(id);
+  if (!access.ok) return access;
+  const { supabase, campaign } = access;
+
+  const ids = [...new Set(leadIds)].filter(isId);
+  if (ids.length === 0)
+    return { ok: false, error: "Nije izabran nijedan lead." };
+
+  const parsed = parseTerm(campaign, input ?? {});
+  if (!parsed.ok) return parsed;
+  const { term, days } = parsed;
+
+  const today = zonedIsoDay(new Date(), campaign.timezone);
+  const [blocklist, capacity, { count: stepCount }, others, ...parts] =
+    await Promise.all([
+      loadBlocklist(supabase),
+      dailyCapacity(supabase, campaign),
+      supabase
+        .from("campaign_steps")
+        .select("id", { count: "exact", head: true })
+        .eq("campaign_id", id),
+      // Termini koji već postoje troše isti dnevni kapacitet
+      fetchAll((from, to) =>
+        supabase
+          .from("campaign_leads")
+          .select("id, next_send_at")
+          .eq("campaign_id", id)
+          .eq("status", "active")
+          .gte("send_until", today)
+          .order("id")
+          .range(from, to),
+      ),
+      ...chunks(ids).map((part) =>
+        supabase
+          .from("campaign_leads")
+          .select(
+            "id, status, next_step, email, contact_id, contacts(deleted_at)",
+          )
+          .eq("campaign_id", id)
+          .in("id", part)
+          .in("status", ["active", "paused", "error", "completed"]),
+      ),
+    ]);
+  if (parts.some((part) => part.error)) {
+    return { ok: false, error: "Greška pri čitanju leadova." };
+  }
+
+  const open = parts
+    .flatMap((part) => part.data ?? [])
+    .filter(
+      (lead) =>
+        lead.next_step <= (stepCount ?? 0) &&
+        !lead.contacts?.deleted_at &&
+        !blocklist.has(lead.email),
+    );
+  const statuses = await getContactStatuses(
+    supabase,
+    campaign.project_id,
+    open.map((lead) => lead.contact_id),
+  );
+  const leads = open
+    .filter(
+      (lead) =>
+        !isClosedContact(
+          campaign,
+          statuses.get(lead.contact_id)?.communication_status,
+        ),
+    )
+    .sort((a, b) => a.id - b.id);
+  if (leads.length === 0) {
+    return {
+      ok: false,
+      error:
+        "Izabranim leadovima više ne može da se pošalje mejl (završen niz, odgovor, odjava, blokirana adresa ili ishod u CRM-u).",
+    };
+  }
+
+  const byDay = new Map<string, number[]>();
+  leads.forEach((lead, index) => {
+    const day = spreadOverDays(days, index, leads.length);
+    byDay.set(day, [...(byDay.get(day) ?? []), lead.id]);
+  });
+
+  const updates = [...byDay].flatMap(([day, dayIds]) =>
+    chunks(dayIds).map((part) => ({ day, part })),
+  );
+  for (const batch of chunks(updates, 10)) {
+    const results = await Promise.all(
+      batch.map(({ day, part }) =>
+        supabase
+          .from("campaign_leads")
+          .update({
+            ...term,
+            status: "active",
+            next_send_at: zonedDayTime(day, 0, campaign.timezone).toISOString(),
+            attempts: 0,
+            last_error: null,
+          })
+          .eq("campaign_id", id)
+          // Odgovor ili odjava koji su stigli u međuvremenu ostaju
+          .in("status", ["active", "paused", "error", "completed"])
+          .in("id", part),
+      ),
+    );
+    if (results.some((r) => r.error)) {
+      return { ok: false, error: "Greška pri zakazivanju." };
+    }
+  }
+
+  const chosen = new Set(leads.map((lead) => lead.id));
+  const load = new Map([...byDay].map(([day, list]) => [day, list.length]));
+  for (const other of others) {
+    if (chosen.has(other.id)) continue;
+    const day = zonedIsoDay(new Date(other.next_send_at), campaign.timezone);
+    if (load.has(day)) load.set(day, (load.get(day) ?? 0) + 1);
+  }
+
+  revalidateCampaign(id);
+  const notes = [
+    `Zakazano leadova: ${leads.length}, termin ${termLabel(term)}`,
+  ];
+  const skipped = ids.length - leads.length;
+  if (skipped > 0) {
+    notes.push(
+      `Preskočeno: ${skipped} (završen niz, odgovor, odjava, blokirana adresa ili ishod u CRM-u).`,
+    );
+  }
+  if (Math.max(...load.values()) > capacity) {
+    notes.push(
+      `Kampanja može da pošalje najviše ${capacity} dnevno, pa ne stižu svi u terminu; ostali idu po rasporedu kampanje.`,
+    );
+  }
+  if (campaign.status !== "active") {
+    notes.push("Kampanja trenutno ne šalje — pokreni je.");
+  }
+  return { ok: true, message: notes.join(" ") };
+}
+
+// Uklanja termin: novi lead je odmah na redu, a follow up ide kad bi i inače
+// išao (razmak iz niza od poslednjeg mejla)
+export async function clearCampaignLeadsTerm(
+  id: number,
+  leadIds: number[],
+): Promise<ActionResult> {
+  const access = await campaignAccess(id);
+  if (!access.ok) return access;
+  const { supabase } = access;
+
+  const ids = [...new Set(leadIds)].filter(isId);
+  const [{ data: steps }, ...parts] = await Promise.all([
+    supabase
+      .from("campaign_steps")
+      .select("position, delay_days")
+      .eq("campaign_id", id),
+    ...chunks(ids).map((part) =>
+      supabase
+        .from("campaign_leads")
+        .select("id, next_step, last_sent_at")
+        .eq("campaign_id", id)
+        .not("send_from", "is", null)
+        .in("id", part),
+    ),
+  ]);
+  if (parts.some((part) => part.error)) {
+    return { ok: false, error: "Greška pri čitanju leadova." };
+  }
+
+  const leads = parts.flatMap((part) => part.data ?? []);
+  if (leads.length === 0) {
+    return { ok: false, error: "Izabrani leadovi nemaju termin." };
+  }
+
+  const delays = new Map((steps ?? []).map((s) => [s.position, s.delay_days]));
+  const now = new Date().toISOString();
+  const byTime = new Map<string, number[]>();
+  for (const lead of leads) {
+    const at =
+      lead.next_step > 1 && lead.last_sent_at
+        ? new Date(
+            new Date(lead.last_sent_at).getTime() +
+              (delays.get(lead.next_step) ?? 0) * 86_400_000,
+          ).toISOString()
+        : now;
+    byTime.set(at, [...(byTime.get(at) ?? []), lead.id]);
+  }
+  const updates = [...byTime].flatMap(([at, list]) =>
+    chunks(list).map((part) => ({ at, part })),
+  );
+  for (const batch of chunks(updates, 10)) {
+    const results = await Promise.all(
+      batch.map(({ at, part }) =>
+        supabase
+          .from("campaign_leads")
+          .update({ ...NO_TERM, next_send_at: at })
+          .eq("campaign_id", id)
+          .in("id", part),
+      ),
+    );
+    if (results.some((r) => r.error)) {
+      return { ok: false, error: "Greška pri uklanjanju termina." };
+    }
+  }
+
+  revalidateCampaign(id);
+  return {
+    ok: true,
+    message: `Termin je uklonjen: ${leads.length}. Mejlovi idu po rasporedu kampanje.`,
+  };
+}
+
+// Kontakt koji u CRM-u već ima ishod ne dobija mejlove kampanje
+function isClosedContact(
+  campaign: CampaignRow,
+  status: CommunicationStatus | null | undefined,
+): boolean {
+  return (
+    !!status &&
+    CLOSED_CONTACT_STATUSES.has(status) &&
+    (campaign.stop_on_reply || status !== "Dobijen odgovor")
+  );
 }
 
 // "Kreni ispočetka": lead ulazi u nov krug niza. Baza ne dozvoljava isti korak
@@ -1042,6 +1324,7 @@ async function restartLeads(
       attempts: 0,
       last_error: null,
       account_id: null,
+      ...NO_TERM,
     };
     // Leadovi sa istim krugom i istom adresom idu u jednom upitu
     const byRound = new Map<number, number[]>();
@@ -1057,13 +1340,7 @@ async function restartLeads(
       restarted += 1;
       const status = statuses.get(lead.contact_id)?.communication_status;
       if (blocklist.has(email)) blocked += 1;
-      else if (
-        status &&
-        CLOSED_CONTACT_STATUSES.has(status) &&
-        (campaign.stop_on_reply || status !== "Dobijen odgovor")
-      ) {
-        closed += 1;
-      }
+      else if (isClosedContact(campaign, status)) closed += 1;
     }
 
     const results = await Promise.all([

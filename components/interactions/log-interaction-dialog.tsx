@@ -2,6 +2,11 @@
 
 import { Spinner } from "@/components/ui/spinner";
 import { ContactNames } from "@/components/contact-names";
+import {
+  InterestTagField,
+  KEEP_TAG,
+  useInterestTag,
+} from "@/components/contacts/interest-tag-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,13 +31,11 @@ import {
   COMMUNICATION_STATUSES,
   INTERACTION_TYPE_LABELS,
   INTERACTION_TYPES,
-  INTEREST_TAGS,
   NOTE_TYPE,
+  type InterestTag,
 } from "@/lib/constants";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-
-const NO_CHANGE = "none";
 
 export type LogContact = { id: number; name: string };
 
@@ -41,12 +44,16 @@ export type LogContact = { id: number; name: string };
 export function LogInteractionDialog({
   contacts,
   defaultType,
+  tags,
+  canCreateTag,
   onClose,
   onSaved,
 }: {
   contacts: LogContact[];
   // Podsetnik za poziv otvara dijalog sa već izabranim tipom
   defaultType?: string;
+  tags: InterestTag[];
+  canCreateTag: boolean;
   onClose: () => void;
   // Samo kad je upis uspeo (izbor u tabeli se tada poništava)
   onSaved?: () => void;
@@ -54,7 +61,7 @@ export function LogInteractionDialog({
   const [type, setType] = useState<string>(defaultType ?? INTERACTION_TYPES[0]);
   const [status, setStatus] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
-  const [tag, setTag] = useState<string>(NO_CHANGE);
+  const tag = useInterestTag(KEEP_TAG);
   const [isPending, startTransition] = useTransition();
 
   const isBulk = contacts.length > 1;
@@ -64,13 +71,21 @@ export function LogInteractionDialog({
 
   const handleSubmit = () => {
     startTransition(async () => {
+      // Beleška ne menja oznaku, pa se ni nova ne pravi
+      const chosen = isNote
+        ? { ok: true as const, value: undefined }
+        : await tag.resolve();
+      if (!chosen.ok) {
+        toast.error(chosen.error);
+        return;
+      }
       const result = await logInteractions(
         contacts.map((c) => c.id),
         {
           type,
           notes,
           newStatus: status ?? undefined,
-          interestTag: tag === NO_CHANGE ? undefined : tag,
+          interestTag: chosen.value ?? undefined,
         },
       );
 
@@ -164,22 +179,13 @@ export function LogInteractionDialog({
           </div>
 
           {!isNote && (
-            <div className="space-y-2">
-              <Label htmlFor="interaction-tag">Oznaka interesovanja</Label>
-              <Select value={tag} onValueChange={setTag}>
-                <SelectTrigger id="interaction-tag" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_CHANGE}>Ne menjaj</SelectItem>
-                  {INTEREST_TAGS.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <InterestTagField
+              id="interaction-tag"
+              field={tag.field}
+              tags={tags}
+              canCreate={canCreateTag}
+              allowKeep
+            />
           )}
         </div>
 
@@ -191,7 +197,9 @@ export function LogInteractionDialog({
           </DialogClose>
           <Button
             onClick={handleSubmit}
-            disabled={isPending || (isNote && notes.trim() === "")}
+            disabled={
+              isPending || (isNote ? notes.trim() === "" : tag.incomplete)
+            }
           >
             {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Čuvanje..." : "Sačuvaj"}

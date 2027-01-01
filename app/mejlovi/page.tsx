@@ -6,6 +6,7 @@ import { SignatureCard } from "@/components/email/signature-card";
 import type { EmailStatus } from "@/lib/constants";
 import { requireRole } from "@/lib/dal";
 import { getFollowUpQueue } from "@/lib/follow-up";
+import { getInterestTags } from "@/lib/interest-tags";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { Suspense } from "react";
@@ -23,6 +24,7 @@ export default async function EmailsPage() {
     { data: profile },
     { data: emails, error },
     queue,
+    tags,
   ] = await Promise.all([
     supabase
       .from("google_tokens")
@@ -47,6 +49,7 @@ export default async function EmailsPage() {
       .order("created_at", { ascending: false })
       .limit(EMAIL_LIMIT),
     getFollowUpQueue(me, project.id),
+    getInterestTags(),
   ]);
 
   const items: EmailListItem[] = (emails ?? []).map((email) => ({
@@ -94,7 +97,11 @@ export default async function EmailsPage() {
         <SignatureCard signature={profile?.email_signature ?? null} />
       </div>
 
-      <FollowUpSections queue={queue} />
+      <FollowUpSections
+        queue={queue}
+        tags={tags}
+        canCreateTag={me.role === "admin"}
+      />
 
       {error ? (
         <p className="text-sm text-red-500">

@@ -10,6 +10,7 @@ import {
   ListChecksIcon,
   MailIcon,
   MegaphoneIcon,
+  SparklesIcon,
   TagsIcon,
   Trash2Icon,
   UserCogIcon,
@@ -30,6 +31,7 @@ const ICONS: Record<NavIconName, LucideIcon> = {
   templates: LayoutTemplateIcon,
   projects: FolderKanbanIcon,
   categories: TagsIcon,
+  tags: SparklesIcon,
   history: HistoryIcon,
   trash: Trash2Icon,
 };

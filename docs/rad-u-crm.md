@@ -10,12 +10,29 @@ U Supabase SQL editoru, **ovim redom i svaku posebno**:
 2. `db/2026-12-2-unapredjenja.sql` — firme, partnerstva, zadaci, obaveštenja,
    korpa, istorija izmena i funkcije za spajanje.
 
-Obe samo dodaju, pa stara verzija aplikacije radi i dok nova ne izađe. Mogu da
-se pokrenu više puta. Na kraju druge skripte je upit koji pokazuje da li je na
-svim tabelama uključen RLS.
+3. `db/2027-01-1-oznake-i-termini.sql` — spisak oznaka interesovanja i termin
+   slanja po leadu (`docs/kampanje.md`). Postojeće oznake na kontaktima ostaju.
+
+Stara verzija aplikacije radi i dok nova ne izađe. Skripte mogu da se pokrenu
+više puta. Na kraju druge je upit koji pokazuje da li je na svim tabelama
+uključen RLS.
 
 Novi cron posao **nije potreban**: dnevni pregled šalje isti posao koji šalje
 zakazane mejlove.
+
+## Oznake interesovanja
+
+Oznaka stoji na kontaktu po projektu i vidi se kao kolona **Interesovanje** u
+Kontaktima. Klik na nju menja je na licu mesta; isto može i na strani kontakta,
+kroz „Izmeni status” i uz evidentiranje.
+
+Administrator novu oznaku može da upiše ručno (**Nova oznaka…**) i ona ostaje na
+spisku za ostale kontakte. Naziv, boja, redosled i brisanje su u `Podešavanja →
+Oznake interesovanja`. Brisanje oznake ne briše kontakte, samo ostaju bez nje.
+Urednik dodeljuje postojeće oznake.
+
+Odgovor označen kao „Zainteresovan” u Inbox-u i dalje kontaktu daje oznaku „Bili
+zainteresovani”, dok god je ta oznaka na spisku.
 
 ## Firme (`/firme`)
 

@@ -1,7 +1,7 @@
+import { ContactLink } from "@/components/contact-link";
 import { describeAudit } from "@/lib/audit-view";
 import type { AuditLogRow } from "@/lib/database.types";
 import { formatDateTime } from "@/lib/dates";
-import Link from "next/link";
 
 type Entry = Pick<
   AuditLogRow,
@@ -40,12 +40,12 @@ export function AuditList({
             {showSubject && entry.subject && (
               <p className="break-words">
                 {entry.contact_id && entry.action !== "contact.purge" ? (
-                  <Link
-                    href={`/contacts/${entry.contact_id}`}
+                  <ContactLink
+                    contactId={entry.contact_id}
                     className="underline-offset-4 hover:underline"
                   >
                     {entry.subject}
-                  </Link>
+                  </ContactLink>
                 ) : (
                   entry.subject
                 )}

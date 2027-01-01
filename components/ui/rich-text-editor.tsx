@@ -581,10 +581,7 @@ export function RichTextEditor({
               <BaselineIcon className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="w-auto min-w-max space-y-1 p-2"
-          >
+          <DropdownMenuContent align="start" className="space-y-1 p-2">
             <div className="grid grid-cols-5 gap-1">
               {FONT_COLORS.map((color) => (
                 <button

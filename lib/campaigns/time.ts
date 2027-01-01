@@ -103,6 +103,13 @@ export function startOfZonedDay(date: Date, timeZone: string): Date {
   return zonedTimeToUtc(p.year, p.month, p.day, 0, timeZone);
 }
 
+// Kalendarski dan u datoj zoni, "2026-12-31"
+export function zonedIsoDay(date: Date, timeZone: string): string {
+  const p = zonedParts(date, timeZone);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+}
+
 export type SendWindow = {
   timezone: string;
   send_days: number[];
@@ -110,11 +117,18 @@ export type SendWindow = {
   window_end: number;
 };
 
-export function isInSendWindow(window: SendWindow, now = new Date()): boolean {
+// Samo sati, bez obzira na dan
+export function isInSendHours(window: SendWindow, now = new Date()): boolean {
   const p = zonedParts(now, window.timezone);
-  if (!window.send_days.includes(p.weekday)) return false;
   const minutes = p.hour * 60 + p.minute;
   return minutes >= window.window_start && minutes < window.window_end;
+}
+
+export function isInSendWindow(window: SendWindow, now = new Date()): boolean {
+  return (
+    window.send_days.includes(zonedParts(now, window.timezone).weekday) &&
+    isInSendHours(window, now)
+  );
 }
 
 // Sledeći trenutak kada se prozor za slanje otvara (za prikaz u aplikaciji)

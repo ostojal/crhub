@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { useProgress } from "@/lib/progress";
 import {
   AlertDialog,
@@ -19,7 +20,6 @@ import {
 } from "@/lib/actions/contacts";
 import { formatDateTime } from "@/lib/dates";
 import { RotateCcwIcon, Trash2Icon } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -127,12 +127,12 @@ export function TrashList({
               }
             />
             <div className="min-w-0 flex-1">
-              <Link
-                href={`/contacts/${contact.id}`}
+              <ContactLink
+                contactId={contact.id}
                 className="font-medium break-words underline-offset-4 hover:underline"
               >
                 {contact.name}
-              </Link>
+              </ContactLink>
               {contact.detail && (
                 <p className="break-words text-muted-foreground">
                   {contact.detail}
@@ -145,12 +145,12 @@ export function TrashList({
               {contact.duplicateId && (
                 <p className="mt-1 text-xs text-amber-700 dark:text-amber-500">
                   Isti mejl već ima{" "}
-                  <Link
-                    href={`/contacts/${contact.duplicateId}`}
+                  <ContactLink
+                    contactId={contact.duplicateId}
                     className="underline"
                   >
                     drugi kontakt
-                  </Link>
+                  </ContactLink>
                   . Ako vratiš i ovaj, biće duplikat.
                 </p>
               )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { CsvColumnSample } from "@/components/csv-column-sample";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -31,6 +32,14 @@ import {
   type ContactImportField,
   type ContactImportRow,
 } from "@/lib/contacts/import-fields";
+import {
+  FULL_NAME_FIELDS,
+  isFullNameField,
+  isSameImportField,
+  splitFullName,
+  withFullNameColumn,
+  type FullNameField,
+} from "@/lib/person-name";
 import { readCsvFile } from "@/lib/read-csv-file";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,7 +48,7 @@ import { toast } from "sonner";
 const SKIP = "__skip";
 const NO_CATEGORY = "__none";
 
-type Target = ContactImportField | typeof SKIP;
+type Target = ContactImportField | FullNameField | typeof SKIP;
 
 export function ImportContactsDialog({
   categories,
@@ -70,15 +79,19 @@ export function ImportContactsDialog({
     mapped.has("email") ||
     mapped.has("first_name") ||
     mapped.has("last_name") ||
+    FULL_NAME_FIELDS.some((f) => mapped.has(f.key)) ||
     mapped.has("company");
 
   const assignDefaults = (parsed: string[][], header: boolean) => {
     const cols = Math.max(0, ...parsed.slice(0, 50).map((r) => r.length));
     const guessed = header ? guessContactColumns(parsed[0] ?? []) : [];
-    const next: Target[] = Array.from(
+    let next: Target[] = Array.from(
       { length: cols },
       (_, i) => guessed[i] ?? SKIP,
     );
+    if (header) {
+      next = withFullNameColumn(next, parsed[0] ?? [], parsed.slice(1), SKIP);
+    }
 
     // Kolona u kojoj su vrednosti mejlovi, i kad se zaglavlje ne prepozna
     if (!next.includes("email")) {
@@ -117,7 +130,7 @@ export function ImportContactsDialog({
     setTargets((current) =>
       current.map((t, i) => {
         if (i === index) return value;
-        if (value !== SKIP && t === value) return SKIP;
+        if (value !== SKIP && isSameImportField(t, value)) return SKIP;
         return t;
       }),
     );
@@ -128,7 +141,14 @@ export function ImportContactsDialog({
         const contact: ContactImportRow = {};
         targets.forEach((target, i) => {
           const value = (row[i] ?? "").trim();
-          if (target !== SKIP && value) contact[target] = value;
+          if (target === SKIP || !value) return;
+          if (!isFullNameField(target)) {
+            contact[target] = value;
+            return;
+          }
+          const name = splitFullName(value, target);
+          if (name.first_name) contact.first_name = name.first_name;
+          if (name.last_name) contact.last_name = name.last_name;
         });
         return contact;
       })
@@ -243,13 +263,11 @@ export function ImportContactsDialog({
                   >
                     <div className="min-w-0 text-sm">
                       <span className="font-medium">{header}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {dataRows
-                          .slice(0, 3)
-                          .map((r) => r[i])
-                          .filter(Boolean)
-                          .join(" · ") || "prazno"}
-                      </span>
+                      <CsvColumnSample
+                        rows={dataRows}
+                        index={i}
+                        target={targets[i]}
+                      />
                     </div>
                     <Select
                       value={targets[i] ?? SKIP}
@@ -263,6 +281,11 @@ export function ImportContactsDialog({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={SKIP}>Preskoči</SelectItem>
+                        {FULL_NAME_FIELDS.map((f) => (
+                          <SelectItem key={f.key} value={f.key}>
+                            {f.label}
+                          </SelectItem>
+                        ))}
                         {CONTACT_IMPORT_FIELDS.map((f) => (
                           <SelectItem key={f.key} value={f.key}>
                             {f.label}

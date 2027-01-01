@@ -1,3 +1,4 @@
+import { ContactLink } from "@/components/contact-link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatPhoneNumber, phoneHref } from "@/lib/format";
@@ -60,12 +61,12 @@ export function ContactCard({
           className="mt-0.5"
         />
         <div className="min-w-0 flex-1">
-          <Link
-            href={`/contacts/${contact.id}`}
+          <ContactLink
+            contactId={contact.id}
             className="block text-base leading-snug font-medium break-words underline-offset-4 hover:underline"
           >
             {name}
-          </Link>
+          </ContactLink>
           {(contact.job_title || contact.company) && (
             <p className="break-words text-muted-foreground">
               {contact.job_title}

@@ -1,7 +1,13 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
+import { CsvColumnSample } from "@/components/csv-column-sample";
 import { useProgress } from "@/lib/progress";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  LeadTermDialog,
+  type TermTarget,
+} from "@/components/campaigns/lead-term-dialog";
 import { LeadStatusBadge } from "@/components/campaigns/status-badges";
 import {
   AlertDialog,
@@ -63,7 +69,9 @@ import {
   parseCsv,
   type LeadFieldKey,
 } from "@/lib/campaigns/csv";
+import { hasTerm, termLabel } from "@/lib/campaigns/lead-term";
 import { normalizeFieldKey } from "@/lib/campaigns/render";
+import { zonedIsoDay, type SendWindow } from "@/lib/campaigns/time";
 import { setContactSalutation } from "@/lib/actions/contacts";
 import {
   fullSalutation,
@@ -76,6 +84,7 @@ import { SelectionBar } from "@/components/selection-bar";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatRelative, plural } from "@/lib/dates";
 import {
+  CalendarClockIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FileUpIcon,
@@ -84,6 +93,14 @@ import {
   UserPlusIcon,
 } from "lucide-react";
 import Link from "next/link";
+import {
+  FULL_NAME_FIELDS,
+  isFullNameField,
+  isSameImportField,
+  splitFullName,
+  withFullNameColumn,
+  type FullNameField,
+} from "@/lib/person-name";
 import { readCsvFile } from "@/lib/read-csv-file";
 import { useRouter } from "next/navigation";
 import {
@@ -111,6 +128,10 @@ export type LeadItem = {
   firstName: string | null;
   gender: string | null;
   vocative: string | null;
+  // Termin slanja (lib/campaigns/lead-term.ts)
+  send_from: string | null;
+  send_until: string | null;
+  send_any_day: boolean;
 };
 
 type Option = { value: string; label: string };
@@ -121,6 +142,15 @@ const ACTION_LABELS: Record<LeadAction, string> = {
   restart: "Kreni ispočetka",
   remove: "Ukloni iz kampanje",
 };
+
+// Kome termin može da se dodeli: niz nije završen i lead nije odgovorio,
+// odjavio se ili neisporučiv
+function canSchedule(lead: LeadItem, stepCount: number): boolean {
+  return (
+    lead.nextStep <= stepCount &&
+    !["replied", "bounced", "unsubscribed"].includes(lead.status)
+  );
+}
 
 function nextSendLabel(lead: LeadItem): string {
   if (lead.status !== "active" || !lead.nextSendAt) return "—";
@@ -143,6 +173,7 @@ export function LeadsSection({
   search,
   categories,
   contactStatuses,
+  sendWindow,
 }: {
   campaignId: number;
   leads: LeadItem[];
@@ -155,8 +186,10 @@ export function LeadsSection({
   search: string;
   categories: Option[];
   contactStatuses: string[];
+  sendWindow: SendWindow;
 }) {
   const router = useRouter();
+  const [termFor, setTermFor] = useState<TermTarget | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [dialog, setDialog] = useState<"contacts" | "csv" | null>(null);
@@ -243,6 +276,23 @@ export function LeadsSection({
     });
   };
 
+  const today = zonedIsoDay(new Date(), sendWindow.timezone);
+  const nextSend = (lead: LeadItem) => (
+    <NextSendButton
+      lead={lead}
+      today={today}
+      stepCount={stepCount}
+      onEdit={() =>
+        setTermFor({
+          ids: [lead.id],
+          name: lead.name ?? lead.email,
+          term: hasTerm(lead, today) ? lead : null,
+          clearable: hasTerm(lead, today),
+        })
+      }
+    />
+  );
+
   const handleSearch = (event: FormEvent) => {
     event.preventDefault();
     router.push(href({ q: query.trim(), page: 1 }));
@@ -312,6 +362,26 @@ export function LeadsSection({
         hidden={selected.size - selectedHere}
         onClear={() => setSelected(new Set())}
       >
+        <Button
+          size="sm"
+          disabled={isPending}
+          onClick={() =>
+            setTermFor({
+              ids: [...selected],
+              name: null,
+              term: null,
+              // Za izabrane sa drugih strana se ovde ne zna imaju li termin
+              clearable:
+                selected.size > selectedHere ||
+                leads.some(
+                  (lead) => selected.has(lead.id) && hasTerm(lead, today),
+                ),
+            })
+          }
+        >
+          <CalendarClockIcon data-icon="inline-start" />
+          Zakaži slanje
+        </Button>
         {(["pause", "resume", "restart"] as const).map((action) => (
           <Button
             key={action}
@@ -368,12 +438,12 @@ export function LeadsSection({
                       />
                     </TableCell>
                     <TableCell className="max-w-72">
-                      <Link
-                        href={`/contacts/${lead.contactId}`}
+                      <ContactLink
+                        contactId={lead.contactId}
                         className="block truncate font-medium hover:underline"
                       >
                         {lead.email}
-                      </Link>
+                      </ContactLink>
                       {(lead.name || lead.company) && (
                         <span className="block truncate text-xs text-muted-foreground">
                           {[lead.name, lead.company]
@@ -408,7 +478,7 @@ export function LeadsSection({
                       )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {nextSendLabel(lead)}
+                      {nextSend(lead)}
                     </TableCell>
                     <TableCell className="max-w-48 truncate text-sm text-muted-foreground">
                       {lead.account ?? "—"}
@@ -434,12 +504,12 @@ export function LeadsSection({
                     onCheckedChange={(v) => toggle(lead.id, v === true)}
                   />
                   <div className="min-w-0 flex-1">
-                    <Link
-                      href={`/contacts/${lead.contactId}`}
+                    <ContactLink
+                      contactId={lead.contactId}
                       className="block truncate font-medium hover:underline"
                     >
                       {lead.email}
-                    </Link>
+                    </ContactLink>
                     {(lead.name || lead.company) && (
                       <span className="block truncate text-xs text-muted-foreground">
                         {[lead.name, lead.company].filter(Boolean).join(" · ")}
@@ -456,7 +526,7 @@ export function LeadsSection({
                 </MobileField>
                 <MobileField label="Poslato">{stepLabel(lead)}</MobileField>
                 <MobileField label="Sledeće slanje">
-                  {nextSendLabel(lead)}
+                  {nextSend(lead)}
                 </MobileField>
                 {lead.account && (
                   <MobileField label="Nalog">{lead.account}</MobileField>
@@ -542,6 +612,17 @@ export function LeadsSection({
           onClose={() => setDialog(null)}
         />
       )}
+      {termFor && (
+        <LeadTermDialog
+          campaignId={campaignId}
+          sendWindow={sendWindow}
+          target={termFor}
+          onClose={() => setTermFor(null)}
+          onSaved={() => {
+            if (!termFor.name) setSelected(new Set());
+          }}
+        />
+      )}
       {salutationFor && (
         <SalutationDialog
           lead={salutationFor}
@@ -555,6 +636,53 @@ export function LeadsSection({
         />
       )}
     </div>
+  );
+}
+
+// Kada ide sledeći mejl; klik dodeljuje ili menja termin
+function NextSendButton({
+  lead,
+  today,
+  stepCount,
+  onEdit,
+}: {
+  lead: LeadItem;
+  today: string;
+  stepCount: number;
+  onEdit: () => void;
+}) {
+  const planned =
+    hasTerm(lead, today) &&
+    (lead.status === "active" || lead.status === "paused");
+  const text = planned ? termLabel(lead) : nextSendLabel(lead);
+  if (!canSchedule(lead, stepCount)) return <>{text}</>;
+
+  return (
+    <button
+      type="button"
+      onClick={onEdit}
+      className={cn(
+        "group inline-flex items-center gap-1.5 rounded text-left tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        planned && "font-medium text-foreground",
+      )}
+      aria-label={
+        planned
+          ? `Termin slanja: ${text}. Izmeni`
+          : `Sledeće slanje: ${text}. Zakaži termin`
+      }
+      title={planned ? "Izabran termin slanja" : "Izaberi termin slanja"}
+    >
+      {text}
+      <CalendarClockIcon
+        className={cn(
+          "size-3.5 shrink-0",
+          planned
+            ? "text-primary"
+            : "text-muted-foreground opacity-60 group-hover:opacity-100",
+        )}
+        aria-hidden
+      />
+    </button>
   );
 }
 
@@ -747,7 +875,7 @@ function AddContactsDialog({
 
 // --- CSV import ---
 
-type ColumnTarget = LeadFieldKey | "custom" | "skip";
+type ColumnTarget = LeadFieldKey | FullNameField | "custom" | "skip";
 
 function ImportCsvDialog({
   campaignId,
@@ -796,7 +924,11 @@ function ImportCsvDialog({
           next[i] = "skip";
       });
     }
-    setTargets(next);
+    setTargets(
+      header
+        ? withFullNameColumn<ColumnTarget>(next, heads, parsed.slice(1), "skip")
+        : next,
+    );
   };
 
   const handleFile = async (file: File | undefined) => {
@@ -821,8 +953,13 @@ function ImportCsvDialog({
       current.map((t, i) => {
         if (i === index) return value;
         // Svako standardno polje može da bude samo jedna kolona
-        if (value !== "custom" && value !== "skip" && t === value)
+        if (
+          value !== "custom" &&
+          value !== "skip" &&
+          isSameImportField(t, value)
+        ) {
           return "skip";
+        }
         return t;
       }),
     );
@@ -837,6 +974,8 @@ function ImportCsvDialog({
         if (target === "custom") {
           const key = normalizeFieldKey(headers[i] ?? "");
           if (key) custom[key] = value;
+        } else if (isFullNameField(target)) {
+          Object.assign(lead, splitFullName(value, target));
         } else {
           lead[target] = value;
         }
@@ -944,13 +1083,11 @@ function ImportCsvDialog({
                   >
                     <div className="min-w-0 text-sm">
                       <span className="font-medium">{header}</span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {dataRows
-                          .slice(0, 3)
-                          .map((r) => r[i])
-                          .filter(Boolean)
-                          .join(" · ") || "prazno"}
-                      </span>
+                      <CsvColumnSample
+                        rows={dataRows}
+                        index={i}
+                        target={targets[i]}
+                      />
                     </div>
                     <Select
                       value={targets[i] ?? "skip"}
@@ -963,7 +1100,7 @@ function ImportCsvDialog({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {LEAD_FIELDS.map((f) => (
+                        {[...FULL_NAME_FIELDS, ...LEAD_FIELDS].map((f) => (
                           <SelectItem key={f.key} value={f.key}>
                             {f.label}
                           </SelectItem>

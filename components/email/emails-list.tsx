@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { useProgress } from "@/lib/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,6 @@ import {
 } from "@/lib/actions/emails";
 import { EMAIL_STATUS_LABELS, type EmailStatus } from "@/lib/constants";
 import { formatDateTime } from "@/lib/dates";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -92,12 +92,12 @@ export function EmailsList({ emails }: { emails: EmailListItem[] }) {
 
   const recipient = (email: EmailListItem) =>
     email.contact_id ? (
-      <Link
-        href={`/contacts/${email.contact_id}`}
+      <ContactLink
+        contactId={email.contact_id}
         className="underline-offset-4 hover:underline"
       >
         {email.contactName || email.to_email}
-      </Link>
+      </ContactLink>
     ) : (
       (email.contactName ?? email.to_email)
     );

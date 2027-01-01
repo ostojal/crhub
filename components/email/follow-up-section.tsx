@@ -1,15 +1,16 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { useProgress } from "@/lib/progress";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import { LogInteractionDialog } from "@/components/interactions/log-interaction-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { markReplyReceived } from "@/lib/actions/follow-up";
+import type { InterestTag } from "@/lib/constants";
 import { formatDate } from "@/lib/dates";
 import type { FollowUpItem, FollowUpQueue } from "@/lib/follow-up";
 import { MailIcon, PhoneOutgoingIcon } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -42,7 +43,15 @@ function daysLabel(days: number): string {
 
 // Kontakti kojima je poslat mejl, a odgovor nije stigao. Sekcije se
 // prikazuju samo kad imaju sadržaj — inače stranica ostaje kakva je bila.
-export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
+export function FollowUpSections({
+  queue,
+  tags,
+  canCreateTag,
+}: {
+  queue: FollowUpQueue;
+  tags: InterestTag[];
+  canCreateTag: boolean;
+}) {
   const router = useRouter();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [isPending, startTransition] = useTransition();
@@ -91,12 +100,12 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
       className="flex flex-wrap items-center justify-between gap-3 p-3"
     >
       <div className="min-w-0">
-        <Link
-          href={`/contacts/${item.contactId}`}
+        <ContactLink
+          contactId={item.contactId}
           className="font-medium underline-offset-4 hover:underline"
         >
           {item.name}
-        </Link>
+        </ContactLink>
         {item.company && (
           <span className="ml-2 text-sm text-muted-foreground">
             {item.company}
@@ -212,6 +221,8 @@ export function FollowUpSections({ queue }: { queue: FollowUpQueue }) {
           key={`call-${dialog.item.contactId}`}
           contacts={[{ id: dialog.item.contactId, name: dialog.item.name }]}
           defaultType="poziv"
+          tags={tags}
+          canCreateTag={canCreateTag}
           onClose={closeDialog}
         />
       )}

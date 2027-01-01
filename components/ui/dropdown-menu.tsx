@@ -6,6 +6,9 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 
+// Najmanji razmak menija od ivice ekrana
+const EDGE = 8;
+
 function DropdownMenu({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
@@ -35,6 +38,7 @@ function DropdownMenuContent({
   className,
   align = "start",
   sideOffset = 4,
+  collisionPadding = EDGE,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
@@ -43,8 +47,11 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         align={align}
+        collisionPadding={collisionPadding}
+        // Širinu određuje sadržaj (w-max), nikad `min-w-max` uz širinu dugmeta:
+        // Safari tada meri samo širinu dugmeta, pa meni izađe iz ekrana
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) max-w-[calc(100vw-1rem)] min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/5 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:overflow-hidden dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) w-max max-w-[calc(100vw-1rem)] min-w-[max(8rem,var(--radix-dropdown-menu-trigger-width))] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/5 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:overflow-hidden dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}
@@ -238,13 +245,37 @@ function DropdownMenuSubTrigger({
   );
 }
 
+// Podmeni se otvara pored menija. Na telefonu nema mesta ni desno ni levo, a
+// Radix ga tada pusti preko ivice ekrana — zato se preklopi preko menija tačno
+// onoliko koliko treba da stane ceo.
 function DropdownMenuSubContent({
   className,
+  collisionPadding = EDGE,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const [sideOffset, setSideOffset] = React.useState(0);
+
+  const fitToScreen = React.useCallback((node: HTMLDivElement | null) => {
+    const trigger = document.getElementById(
+      node?.getAttribute("aria-labelledby") ?? "",
+    );
+    if (!node || !trigger) return;
+
+    const { left, right } = trigger.getBoundingClientRect();
+    const width = node.offsetWidth;
+    const screen = document.documentElement.clientWidth;
+    const fitsLeft = left - width >= EDGE;
+    setSideOffset(
+      fitsLeft ? 0 : Math.min(0, screen - EDGE - width - Math.ceil(right)),
+    );
+  }, []);
+
   return (
     <DropdownMenuPrimitive.SubContent
+      ref={fitToScreen}
       data-slot="dropdown-menu-sub-content"
+      sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
         "z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-24 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/5 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
         className,

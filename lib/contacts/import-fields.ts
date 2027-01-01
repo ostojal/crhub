@@ -5,7 +5,14 @@ export const CONTACT_IMPORT_FIELDS = [
   {
     key: "first_name",
     label: "Ime",
-    aliases: ["ime", "first name", "firstname", "first_name", "given name"],
+    aliases: [
+      "ime",
+      "name",
+      "first name",
+      "firstname",
+      "first_name",
+      "given name",
+    ],
   },
   {
     key: "last_name",

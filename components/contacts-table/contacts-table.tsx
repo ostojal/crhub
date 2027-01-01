@@ -20,6 +20,7 @@ import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
 import { ContactToolsMenu } from "@/components/contacts/contact-tools-menu";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
 import { ContactCard } from "@/components/contacts/contact-card";
+import { InterestPicker } from "@/components/contacts/interest-picker";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { ImportContactsDialog } from "@/components/contacts/import-contacts-dialog";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
@@ -41,11 +42,13 @@ import {
   COMMUNICATION_STATUSES,
   NO_CATEGORY_LABEL,
   type ContactCategory,
+  type InterestTag,
   type Role,
 } from "@/lib/constants";
 import { CONTACTS_PAGE_SIZE } from "@/lib/contacts/page-size";
 import { MAX_BULK, TOO_MANY } from "@/lib/contacts/bulk";
 import { formatDate } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -95,6 +98,11 @@ import {
 import { ContactActions, type ContactActionHandlers } from "./contact-actions";
 import { ContactBulkActions } from "./contact-bulk-actions";
 
+// Meni reda ostaje uz desnu ivicu i kad je tabela šira od ekrana. Ćelija je
+// neprovidna, pa boju reda (miš, izabran) ponavlja sama.
+const STICKY_ACTIONS =
+  "sticky right-0 bg-background [tr:hover>&]:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] [tr:has([aria-expanded=true])>&]:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] [tr[data-state=selected]>&]:bg-muted";
+
 // Vrednost "svi" u padajućim filterima (u URL-u = bez parametra)
 const ALL = "__all";
 
@@ -105,6 +113,7 @@ type ContactsTableProps = {
   assignees: AssigneeOption[];
   campaigns: { id: number; name: string }[];
   categories: ContactCategory[];
+  tags: InterestTag[];
 };
 
 function toEditable(contact: ContactRow): ContactEditable {
@@ -130,11 +139,13 @@ function ContactMobileCard({
   viewer,
   handlers,
   categories,
+  tags,
 }: {
   row: Row<ContactRow>;
   viewer: Extract<Role, "admin" | "editor">;
   handlers: ContactActionHandlers;
   categories: ContactCategory[];
+  tags: InterestTag[];
 }) {
   const contact = row.original;
   const category = categories.find((c) => c.value === contact.category);
@@ -153,6 +164,12 @@ function ContactMobileCard({
             contactId={contact.id}
             status={contact.contact_status?.[0]?.communication_status}
             pending={contact.email_pending}
+          />
+          <InterestPicker
+            contactId={contact.id}
+            tag={contact.contact_status?.[0]?.interest_tag}
+            tags={tags}
+            canCreate={viewer === "admin"}
           />
           <BlockedBadge reason={contact.email_blocked} />
           {category && <CategoryBadge category={category} />}
@@ -180,6 +197,7 @@ export function ContactsTable({
   assignees,
   campaigns,
   categories,
+  tags,
 }: ContactsTableProps) {
   const router = useRouter();
   const isAdmin = viewer === "admin";
@@ -267,8 +285,8 @@ export function ContactsTable({
   );
 
   const columns = useMemo(
-    () => buildContactColumns({ viewer, handlers, categories }),
-    [viewer, handlers, categories],
+    () => buildContactColumns({ viewer, handlers, categories, tags }),
+    [viewer, handlers, categories, tags],
   );
 
   // Prazna vrednost = svi kontakti; "bez" = kontakti bez kategorije
@@ -575,7 +593,7 @@ export function ContactsTable({
               Kolone
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-max">
+          <DropdownMenuContent align="end">
             {table
               .getAllColumns()
               .filter((column) => column.getCanHide())
@@ -587,7 +605,6 @@ export function ContactsTable({
                     onCheckedChange={(value) =>
                       column.toggleVisibility(!!value)
                     }
-                    className="min-w-max"
                   >
                     {columnIdToLabel(column.id)}
                   </DropdownMenuCheckboxItem>
@@ -668,6 +685,7 @@ export function ContactsTable({
                 viewer={viewer}
                 handlers={handlers}
                 categories={categories}
+                tags={tags}
               />
             ))
         ) : (
@@ -684,7 +702,13 @@ export function ContactsTable({
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
                   return (
-                    <TableHead key={header.id} className="px-3">
+                    <TableHead
+                      key={header.id}
+                      className={cn(
+                        "px-3",
+                        header.column.id === "actions" && STICKY_ACTIONS,
+                      )}
+                    >
                       {header.isPlaceholder
                         ? null
                         : flexRender(
@@ -707,7 +731,13 @@ export function ContactsTable({
                   {/* Bez `capitalize`: vrednosti se prikazuju tačno onako kako
                     su unete u bazu */}
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="px-3">
+                    <TableCell
+                      key={cell.id}
+                      className={cn(
+                        "px-3",
+                        cell.column.id === "actions" && STICKY_ACTIONS,
+                      )}
+                    >
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext(),
@@ -822,6 +852,8 @@ export function ContactsTable({
         <LogInteractionDialog
           key={logTarget.map((c) => c.id).join(",")}
           contacts={logTarget}
+          tags={tags}
+          canCreateTag={isAdmin}
           onClose={() => setLogTarget(null)}
           onSaved={() => {
             if (logTarget.length > 1) clearSelection();
@@ -858,6 +890,8 @@ export function ContactsTable({
               ? (statusTarget[0].contact_status?.[0]?.interest_tag ?? null)
               : undefined
           }
+          tags={tags}
+          canCreateTag={isAdmin}
           onClose={() => setStatusTarget(null)}
           onSaved={() => {
             if (statusTarget.length > 1) clearSelection();

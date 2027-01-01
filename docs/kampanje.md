@@ -20,7 +20,9 @@ Redosled je bitan.
    deploy-a nove verzije**. Stranica `/mejlovi` već filtrira po novim
    kolonama, pa bez ove skripte puca. Skripta je idempotentna: posle svake
    nove verzije aplikacije bezbedno je pokrenuti je ponovo (dodaje samo ono
-   što fali — npr. pol i vokativ na kontaktima, razmak „od–do”).
+   što fali — npr. pol i vokativ na kontaktima, razmak „od–do”). Termin
+   slanja po leadu traži i `db/2027-01-1-oznake-i-termini.sql`, takođe **pre
+   deploy-a**: bez njega nova verzija ne šalje kampanje.
 2. **Deploy** aplikacije (Vercel).
 3. **Cron** — u `db/campaigns-cron.sql` zameni `YOUR_APP_URL` i
    `YOUR_CRON_SECRET` (ista vrednost kao env var `CRON_SECRET`), pa je pokreni
@@ -129,9 +131,35 @@ kolona — da ne ode mejl sa „{{imee}}” u tekstu.
   povezuju sa poljima (Email, Ime, Firma…), a ostale postaju polja za
   personalizaciju. Postojeći kontakti se nalaze po mejlu, novi se prave u
   CRM-u. Do 5000 redova po uvozu.
+  - Jedna kolona sa punim imenom („Ime i prezime”, „Full Name”, ili „Ime” u
+    kojoj stoje oba) deli se na ime i prezime: prva reč je ime, ostatak
+    prezime, a titula ispred imena (dr, prof.) se izostavlja. Podela se vidi
+    ispod naziva kolone pre uvoza. Ako je u fajlu prvo prezime, izaberi
+    „Prezime i ime”. Isto važi za uvoz u **Kontaktima**.
 - Iz tabele **Kontakti** izabrane kontakte šalje u kampanju dugme **Dodaj u
   kampanju**.
-- Masovne akcije u tabeli leadova: pauziraj, nastavi, kreni ispočetka, ukloni.
+- Masovne akcije u tabeli leadova: zakaži slanje, pauziraj, nastavi, kreni
+  ispočetka, ukloni.
+
+**Termin slanja.** Jednom leadu (klik na „Sledeće slanje”) ili više njih
+(izbor pa **Zakaži slanje**) može da se odredi datum ili raspon datuma. Termin
+ima prednost nad rasporedom kampanje:
+
+- važi samo za **sledeći** mejl, bilo da je prvi ili follow up; ostali koraci
+  idu po nizu, računajući od dana kada je taj mejl otišao;
+- **jedan datum** se poštuje i kad kampanja tog dana inače ne šalje;
+- **raspon** koristi samo dane slanja kampanje, osim ako se uključi „Šalji i
+  danima kada kampanja inače ne šalje”. Više leadova se ravnomerno deli na dane;
+- sati slanja kampanje važe uvek;
+- tog dana ti leadovi idu prvi i ne zaustavlja ih limit novih leadova. Dnevni
+  limit kampanje i naloga važi i za njih;
+- ako mejl ne ode do kraja termina (limit, pauza kampanje), lead se vraća na
+  raspored kampanje;
+- pauziran, zaustavljen ili lead sa greškom se zakazivanjem ponovo uključuje.
+  Preskaču se oni koji su odgovorili, odjavili se ili su prošli ceo niz.
+
+„Nastavi” čuva termin koji još važi, a „Kreni ispočetka” ga briše. Datum
+izabran u Inbox-u (sledeći follow up) zamenjuje termin.
 
 Adrese sa liste blokiranih se ne dodaju. Isti mejl se u istoj kampanji
 pojavljuje samo jednom.
@@ -164,9 +192,10 @@ upozorenjima kampanja može da krene.
 ## 4. Kako slanje radi
 
 Cron se budi svakog minuta. Za svaku aktivnu kampanju čiji je prozor za
-slanje otvoren:
+slanje otvoren (ili je lead zakazan baš za taj dan):
 
-1. Uzima leadove kojima je došao red (prvo follow up-ovi, pa novi).
+1. Uzima leadove kojima je došao red: prvo one sa terminom za danas, pa follow
+   up-ove, pa nove.
 2. Preskače lead čiji kontakt u CRM-u ima zatvoren status (Dobijen odgovor,
    Na čekanju, Prihvaćeno, Odbijeno) i adrese sa liste blokiranih.
 3. Bira nalog koji sme da šalje (dnevni limit, zagrevanje i nasumičan

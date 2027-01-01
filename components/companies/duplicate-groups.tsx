@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
@@ -117,12 +118,21 @@ function Group({
               }
             />
             <div className="min-w-0 flex-1">
-              <Link
-                href={item.href}
-                className="font-medium break-words underline-offset-4 hover:underline"
-              >
-                {item.title}
-              </Link>
+              {kind === "contacts" ? (
+                <ContactLink
+                  contactId={item.id}
+                  className="font-medium break-words underline-offset-4 hover:underline"
+                >
+                  {item.title}
+                </ContactLink>
+              ) : (
+                <Link
+                  href={item.href}
+                  className="font-medium break-words underline-offset-4 hover:underline"
+                >
+                  {item.title}
+                </Link>
+              )}
               <p className="break-words text-muted-foreground">{item.detail}</p>
             </div>
             <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground pointer-coarse:min-h-10">

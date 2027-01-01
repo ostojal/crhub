@@ -3,10 +3,10 @@
 import {
   COMMUNICATION_STATUSES,
   INTERACTION_TYPES,
-  INTEREST_TAGS,
   NOTE_TYPE,
 } from "@/lib/constants";
 import { setContactsStatus } from "@/lib/contact-status";
+import { isInterestTag } from "@/lib/interest-tags";
 import { MAX_BULK } from "@/lib/contacts/bulk";
 import { checkProjectRole } from "@/lib/dal";
 import { chunks } from "@/lib/supabase/fetch-all";
@@ -57,7 +57,7 @@ export async function logInteractions(
   }
 
   const interestTag = isNote ? undefined : input.interestTag;
-  if (interestTag !== undefined && !isOneOf(interestTag, INTEREST_TAGS)) {
+  if (interestTag !== undefined && !(await isInterestTag(interestTag))) {
     return { ok: false, error: "Nepoznata oznaka." };
   }
 
