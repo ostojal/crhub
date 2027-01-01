@@ -79,6 +79,9 @@ U SQL editoru pokreni redom:
    Vidi `docs/rad-u-crm.md`.
 8. `db/2026-12-3-push.sql` — obaveštenja na telefonu. Vidi
    `docs/rad-u-crm.md`.
+9. `db/2027-01-1-oznake-i-termini.sql` — oznake interesovanja koje se dodaju iz
+   aplikacije i termin slanja po leadu. Vidi `docs/rad-u-crm.md` i
+   `docs/kampanje.md`.
 
 Sve skripte su idempotentne.
 

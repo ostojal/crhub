@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { useProgress } from "@/lib/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { DiscardDialog } from "@/components/discard-dialog";
@@ -266,14 +267,14 @@ export function InboxDetail({
             <>
               <dt className="text-muted-foreground">Kontakt</dt>
               <dd className="min-w-0">
-                <Link
-                  href={`/contacts/${message.contactId}`}
+                <ContactLink
+                  contactId={message.contactId}
                   className="hover:underline"
                 >
                   {[message.contactName, message.company]
                     .filter(Boolean)
                     .join(" · ") || "Otvori kontakt"}
-                </Link>
+                </ContactLink>
               </dd>
               <dt className="self-center text-muted-foreground">Status</dt>
               <dd>

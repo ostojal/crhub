@@ -13,6 +13,7 @@ export type NavIcon =
   | "templates"
   | "projects"
   | "categories"
+  | "tags"
   | "history"
   | "trash";
 
@@ -119,6 +120,13 @@ export const NAV_LINKS: Record<Role, NavLink[]> = {
       label: "Kategorije",
       description: "Kategorije kontakata i njihove boje",
       icon: "categories",
+      group: "settings",
+    },
+    {
+      href: "/admin/oznake",
+      label: "Oznake interesovanja",
+      description: "Oznake koje se dodeljuju kontaktima na projektu",
+      icon: "tags",
       group: "settings",
     },
     {

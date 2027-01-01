@@ -1,4 +1,6 @@
+import { ContactLink } from "@/components/contact-link";
 import { AuditList } from "@/components/audit/audit-list";
+import { CategoryBadge } from "@/components/category-badge";
 import { CompanyActions } from "@/components/companies/company-actions";
 import { StageBadge } from "@/components/companies/stage-badge";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
@@ -15,6 +17,7 @@ import { plural } from "@/lib/dates";
 import type { CommunicationStatus } from "@/lib/database.types";
 import { getPendingEmailContactIds } from "@/lib/email/status";
 import { formatPhoneNumber, phoneHref } from "@/lib/format";
+import { getInterestTags } from "@/lib/interest-tags";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamNames } from "@/lib/team";
@@ -70,7 +73,7 @@ export default async function CompanyPage({
   if (!company) notFound();
 
   const supabase = createClient();
-  const [{ data, error }, { data: partnership }, { data: audit }, names] =
+  const [{ data, error }, { data: partnership }, { data: audit }, names, tags] =
     await Promise.all([
       // Status, dodela i istorija se čitaju samo za aktivan projekat
       supabase
@@ -107,6 +110,7 @@ export default async function CompanyPage({
         .order("id", { ascending: false })
         .limit(20),
       getTeamNames(supabase),
+      getInterestTags(),
     ]);
   if (error) throw new Error(error.message);
 
@@ -121,7 +125,9 @@ export default async function CompanyPage({
         "Bez imena",
       status: (contact.contact_status[0]?.communication_status ??
         null) as CommunicationStatus | null,
-      tag: contact.contact_status[0]?.interest_tag ?? null,
+      tag: tags.find(
+        (tag) => tag.value === contact.contact_status[0]?.interest_tag,
+      ),
       assignee:
         contact.assignments[0]?.users?.full_name ||
         contact.assignments[0]?.users?.email ||
@@ -238,12 +244,12 @@ export default async function CompanyPage({
                 className="min-w-0 space-y-2 rounded-xl border bg-card p-3 text-sm"
               >
                 <div>
-                  <Link
-                    href={`/contacts/${contact.id}`}
+                  <ContactLink
+                    contactId={contact.id}
                     className="font-medium break-words underline-offset-4 hover:underline"
                   >
                     {contact.name}
-                  </Link>
+                  </ContactLink>
                   {(contact.job_title || contact.city) && (
                     <p className="break-words text-muted-foreground">
                       {[contact.job_title, contact.city]
@@ -257,9 +263,7 @@ export default async function CompanyPage({
                     status={contact.status}
                     pending={pendingEmail.has(contact.id)}
                   />
-                  {contact.tag && (
-                    <Badge variant="outline">{contact.tag}</Badge>
-                  )}
+                  {contact.tag && <CategoryBadge category={contact.tag} />}
                   <BlockedBadge
                     reason={
                       blocked.get(contact.email?.trim().toLowerCase() ?? "")

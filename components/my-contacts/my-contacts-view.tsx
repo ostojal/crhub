@@ -1,5 +1,7 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
+import { CategoryBadge } from "@/components/category-badge";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
 import { ContactCard } from "@/components/contacts/contact-card";
 import { CopyButton } from "@/components/copy-button";
@@ -11,7 +13,6 @@ import {
 } from "@/components/interactions/log-interaction-dialog";
 import { SelectionBar } from "@/components/selection-bar";
 import { StatusBadge } from "@/components/status-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
@@ -23,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { InterestTag } from "@/lib/constants";
 import { MAX_BULK, TOO_MANY } from "@/lib/contacts/bulk";
 import type { BlocklistRow } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
@@ -36,7 +38,6 @@ import {
   MailIcon,
   PhoneOutgoingIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { useDeferredValue, useMemo, useState } from "react";
 
 export type MyContact = {
@@ -84,7 +85,13 @@ const SORTS = {
 };
 type Sort = { key: keyof typeof SORTS; desc: boolean };
 
-export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
+export function MyContactsView({
+  contacts,
+  tags,
+}: {
+  contacts: MyContact[];
+  tags: InterestTag[];
+}) {
   const [logTargets, setLogTargets] = useState<LogContact[] | null>(null);
   const [composeTarget, setComposeTarget] = useState<LogContact | null>(null);
   const [showContacted, setShowContacted] = useState(false);
@@ -193,7 +200,12 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
       </SelectionBar>
 
       {pending.length > 0 ? (
-        <ContactList key={`p-${deferredSearch}`} contacts={pending} {...list} />
+        <ContactList
+          key={`p-${deferredSearch}`}
+          contacts={pending}
+          tags={tags}
+          {...list}
+        />
       ) : (
         <div className="rounded-md border p-6 text-center text-sm text-muted-foreground">
           {contacts.length === 0
@@ -223,6 +235,7 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
               <ContactList
                 key={`c-${deferredSearch}`}
                 contacts={contacted}
+                tags={tags}
                 {...list}
               />
             </div>
@@ -234,6 +247,9 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
         <LogInteractionDialog
           key={logTargets.map((c) => c.id).join(",")}
           contacts={logTargets}
+          tags={tags}
+          // Oznake dodaje admin; korisnik bira postojeće
+          canCreateTag={false}
           onClose={() => setLogTargets(null)}
           onSaved={() => {
             if (logTargets.length > 1) setSelected(new Set());
@@ -255,6 +271,7 @@ export function MyContactsView({ contacts }: { contacts: MyContact[] }) {
 
 function ContactList({
   contacts,
+  tags,
   selected,
   sort,
   onSort,
@@ -263,6 +280,7 @@ function ContactList({
   onLog,
 }: {
   contacts: MyContact[];
+  tags: InterestTag[];
   selected: ReadonlySet<number>;
   sort: Sort;
   onSort: (key: Sort["key"]) => void;
@@ -288,15 +306,16 @@ function ContactList({
     />
   );
 
-  const badges = (contact: MyContact) => (
-    <>
-      <StatusBadge status={contact.status} pending={contact.email_pending} />
-      {contact.interest_tag && (
-        <Badge variant="outline">{contact.interest_tag}</Badge>
-      )}
-      <BlockedBadge reason={contact.email_blocked} />
-    </>
-  );
+  const badges = (contact: MyContact) => {
+    const tag = tags.find((t) => t.value === contact.interest_tag);
+    return (
+      <>
+        <StatusBadge status={contact.status} pending={contact.email_pending} />
+        {tag && <CategoryBadge category={tag} />}
+        <BlockedBadge reason={contact.email_blocked} />
+      </>
+    );
+  };
 
   const head = (key: Sort["key"], label: string) => {
     const active = sort.key === key;
@@ -376,12 +395,12 @@ function ContactList({
                     />
                   </TableCell>
                   <TableCell className="max-w-56 whitespace-normal">
-                    <Link
-                      href={`/contacts/${contact.id}`}
+                    <ContactLink
+                      contactId={contact.id}
                       className="font-medium break-words underline-offset-4 hover:underline"
                     >
                       {name}
-                    </Link>
+                    </ContactLink>
                     {contact.notes && (
                       <p
                         className="line-clamp-1 text-xs text-muted-foreground"

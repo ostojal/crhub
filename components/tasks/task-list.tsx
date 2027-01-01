@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { useProgress } from "@/lib/progress";
 import { TaskDialog, type TeamMember } from "@/components/tasks/task-dialog";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,6 @@ import {
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -133,12 +133,12 @@ export function TaskList({
             {task.title}
           </p>
           {!contact && task.contactId && (
-            <Link
-              href={`/contacts/${task.contactId}`}
+            <ContactLink
+              contactId={task.contactId}
               className="text-sm text-muted-foreground underline-offset-4 hover:underline"
             >
               {[task.contactName, task.company].filter(Boolean).join(" · ")}
-            </Link>
+            </ContactLink>
           )}
           {task.notes && (
             <p className="mt-0.5 text-sm break-words whitespace-pre-wrap text-muted-foreground">

@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
@@ -35,7 +36,6 @@ import {
 } from "@/lib/contacts/email-tools";
 import { normalizeEmail } from "@/lib/validate";
 import { BanIcon, CopyIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -338,13 +338,13 @@ export function MxCheckDialog({ onClose }: { onClose: () => void }) {
                               </span>
                             )}
                           </span>
-                          <Link
-                            href={`/contacts/${c.id}`}
+                          <ContactLink
+                            contactId={c.id}
                             target="_blank"
                             className="truncate text-xs text-muted-foreground hover:underline"
                           >
                             {c.name || c.company || "Kontakt"}
-                          </Link>
+                          </ContactLink>
                         </li>
                       );
                     })}

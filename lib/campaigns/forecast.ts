@@ -10,11 +10,19 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { effectiveDailyLimit } from "./accounts";
 import { maxIntervalOf } from "./constants";
 import { ACCOUNT_LIMIT_TZ } from "./engine";
-import { isInSendWindow, nextWindowStart, startOfZonedDay } from "./time";
+import { hasTerm, termAllows, type SetTerm } from "./lead-term";
+import {
+  isInSendHours,
+  isInSendWindow,
+  nextWindowStart,
+  startOfZonedDay,
+  zonedIsoDay,
+} from "./time";
+import { formatIsoDay } from "@/lib/dates";
 
 // Okvirna prognoza sledećih mejlova kampanje za prikaz u Pregledu.
-// Prati pravila iz engine.ts (prozor i dani slanja, follow up-ovi pre novih
-// leadova, isti nalog za ceo niz, rotacija po opterećenju, dnevni limiti i
+// Prati pravila iz engine.ts (prozor i dani slanja, leadovi sa terminom pre
+// ostalih, follow up-ovi pre novih leadova, isti nalog za ceo niz, rotacija po opterećenju, dnevni limiti i
 // zagrevanje), ali razmak između mejlova uzima kao sredinu opsega umesto
 // nasumičnog i ne zna za druge kampanje na istim nalozima — zato "okvirno".
 
@@ -54,6 +62,8 @@ type SimLead = {
   step: number;
   dueAt: number;
   accountId: number | null;
+  // Termin slanja koji još važi
+  term: SetTerm | null;
 };
 
 function dayKey(t: number, timeZone: string): string {
@@ -92,12 +102,14 @@ export async function forecastCampaign(
   const now = Date.now();
   const accountDayStart = startOfZonedDay(new Date(now), ACCOUNT_LIMIT_TZ);
   const campaignDayStart = startOfZonedDay(new Date(now), campaign.timezone);
+  const localToday = zonedIsoDay(new Date(now), campaign.timezone);
+  const noTerm = `send_from.is.null,send_until.lt.${localToday}`;
 
   const leadQuery = () =>
     supabase
       .from("campaign_leads")
       .select(
-        "id, email, next_step, next_send_at, account_id, contacts!inner(first_name, last_name)",
+        "id, email, next_step, next_send_at, account_id, send_from, send_until, send_any_day, contacts!inner(first_name, last_name)",
       )
       .eq("campaign_id", campaign.id)
       .eq("status", "active")
@@ -110,6 +122,7 @@ export async function forecastCampaign(
     { data: links },
     accountSent,
     campaignSent,
+    { data: planned },
     { data: followUps },
     { data: fresh },
   ] = await Promise.all([
@@ -144,10 +157,17 @@ export async function forecastCampaign(
         .range(from, to),
     ),
     leadQuery()
+      .gte("send_until", localToday)
+      .order("next_send_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(LEADS_TO_LOAD),
+    leadQuery()
+      .or(noTerm)
       .gt("next_step", 1)
       .order("next_send_at", { ascending: true })
       .limit(LEADS_TO_LOAD),
     leadQuery()
+      .or(noTerm)
       .eq("next_step", 1)
       .order("next_send_at", { ascending: true })
       .order("id", { ascending: true })
@@ -184,17 +204,15 @@ export async function forecastCampaign(
       step: lead.next_step,
       dueAt: new Date(lead.next_send_at).getTime(),
       accountId: lead.account_id,
+      term: hasTerm(lead, localToday) ? lead : null,
     };
   };
   // Lead čiji korak više ne postoji engine samo zatvara, ne šalje mu
-  const pendingFollowUps = (followUps ?? [])
-    .map(toSim)
-    .filter((l) => positions.has(l.step));
-  const pendingFresh = (fresh ?? [])
+  const pending = [...(planned ?? []), ...(followUps ?? []), ...(fresh ?? [])]
     .map(toSim)
     .filter((l) => positions.has(l.step));
 
-  if (pendingFollowUps.length === 0 && pendingFresh.length === 0) {
+  if (pending.length === 0) {
     return { items: [], note: "Nema leadova koji čekaju slanje." };
   }
 
@@ -257,10 +275,39 @@ export async function forecastCampaign(
     iteration < MAX_ITERATIONS && items.length < count && t <= horizon;
     iteration += 1
   ) {
-    if (!isInSendWindow(campaign, new Date(t))) {
-      const opens = nextWindowStart(campaign, new Date(t));
-      if (!opens) break;
-      t = ceilToMinute(opens.getTime());
+    const waiting = pending.filter((l) => !done.has(l.id));
+    const localDay = zonedIsoDay(new Date(t), campaign.timezone);
+    const regular = isInSendWindow(campaign, new Date(t));
+    // Termin koji je istekao više ne važi, pa lead ide po rasporedu
+    const plannedDue = isInSendHours(campaign, new Date(t))
+      ? waiting
+          .filter(
+            (l) =>
+              l.term && l.dueAt <= t && termAllows(campaign, l.term, localDay),
+          )
+          .sort(
+            (a, b) =>
+              a.term!.send_until.localeCompare(b.term!.send_until) ||
+              a.dueAt - b.dueAt ||
+              a.id - b.id,
+          )
+      : [];
+    if (!regular && plannedDue.length === 0) {
+      const opens = [nextWindowStart(campaign, new Date(t))?.getTime()];
+      if (waiting.some((l) => l.term?.send_any_day)) {
+        // Termin može da padne i na dan kada kampanja ne šalje
+        opens.push(
+          isInSendHours(campaign, new Date(t))
+            ? nextMidnight(t, campaign.timezone)
+            : nextWindowStart(
+                { ...campaign, send_days: [1, 2, 3, 4, 5, 6, 7] },
+                new Date(t),
+              )?.getTime(),
+        );
+      }
+      const next = opens.filter((at): at is number => at !== undefined);
+      if (next.length === 0) break;
+      t = ceilToMinute(Math.min(...next));
       continue;
     }
 
@@ -285,11 +332,15 @@ export async function forecastCampaign(
 
     let sent = false;
     if (campaignSentToday < campaign.daily_limit) {
-      const due = (list: SimLead[]) =>
-        list.filter((l) => !done.has(l.id) && l.dueAt <= t);
+      const due = regular
+        ? waiting.filter(
+            (l) => l.dueAt <= t && (!l.term || l.term.send_until < localDay),
+          )
+        : [];
       const candidates = [
-        ...due(pendingFollowUps),
-        ...(newAllowed ? due(pendingFresh) : []),
+        ...plannedDue,
+        ...due.filter((l) => l.step > 1),
+        ...(newAllowed ? due.filter((l) => l.step === 1) : []),
       ];
 
       for (const lead of candidates) {
@@ -332,18 +383,20 @@ export async function forecastCampaign(
       nextMidnight(t, campaign.timezone),
       nextMidnight(t, ACCOUNT_LIMIT_TZ),
       ...active.map((a) => a.availableAt),
-      ...[...pendingFollowUps, ...pendingFresh]
-        .filter((l) => !done.has(l.id))
-        .map((l) => l.dueAt),
+      ...waiting.map((l) => l.dueAt),
     ].filter((e) => e > t);
     if (events.length === 0) break;
     t = ceilToMinute(Math.min(...events));
   }
 
-  const note =
-    items.length === 0
-      ? `U narednih ${HORIZON_DAYS} dana nijedan mejl ne može da krene (proveri limite naloga i kampanje).`
-      : null;
+  let note: string | null = null;
+  if (items.length === 0) {
+    const first = Math.min(...pending.map((l) => l.dueAt));
+    note =
+      first > horizon
+        ? `Prvi sledeći mejl je tek ${formatIsoDay(zonedIsoDay(new Date(first), campaign.timezone))}`
+        : `U narednih ${HORIZON_DAYS} dana nijedan mejl ne može da krene (proveri limite naloga i kampanje).`;
+  }
 
   return { items, note };
 }

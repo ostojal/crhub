@@ -8,7 +8,7 @@ export type Json =
 
 // Ogledalo stvarne šeme (provereno kroz PostgREST OpenAPI):
 // - svi id-jevi su bigint (number), ne uuid
-// - communication_status i interest_tag su Postgres enumi
+// - communication_status je Postgres enum
 // - tekstualne kolone imaju default '' i nullable su, pa "prazno" može
 //   biti i '' i null
 export type CommunicationStatus =
@@ -21,8 +21,6 @@ export type CommunicationStatus =
   | "Na čekanju"
   | "Prihvaćeno"
   | "Odbijeno";
-
-export type InterestTag = "Bili zainteresovani" | "Za sledeći projekat";
 
 // Tabele za mejlove (db/emails.sql) — status je text sa CHECK ograničenjem,
 // ne Postgres enum
@@ -94,7 +92,8 @@ export type EmailAccountRow = {
   updated_at: string;
 };
 
-export type ContactCategoryRow = {
+// Isti oblik imaju contact_categories i interest_tags
+export type LabelRow = {
   value: string;
   label: string;
   color: string;
@@ -165,6 +164,12 @@ export type CampaignLeadRow = {
   custom_fields: Record<string, string>;
   // Krug niza; "Kreni ispočetka" ga povećava
   round: number;
+  // Termin koji je korisnik izabrao za sledeći mejl, "YYYY-MM-DD" u zoni
+  // kampanje. Oba su null kad lead ide po rasporedu kampanje.
+  send_from: string | null;
+  send_until: string | null;
+  // Termin važi i danima kada kampanja inače ne šalje
+  send_any_day: boolean;
   created_at: string;
 };
 
@@ -562,7 +567,7 @@ export interface Database {
           project_id: number;
           contact_id: number | null;
           communication_status: CommunicationStatus | null;
-          interest_tag: InterestTag | null;
+          interest_tag: string | null;
           updated_at: string;
           updated_by: string | null;
         };
@@ -571,7 +576,7 @@ export interface Database {
           project_id: number;
           contact_id?: number | null;
           communication_status?: CommunicationStatus | null;
-          interest_tag?: InterestTag | null;
+          interest_tag?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -580,7 +585,7 @@ export interface Database {
           project_id?: number;
           contact_id?: number | null;
           communication_status?: CommunicationStatus | null;
-          interest_tag?: InterestTag | null;
+          interest_tag?: string | null;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -919,7 +924,8 @@ export interface Database {
         ];
       };
       email_accounts: TableDef<EmailAccountRow, "email" | "provider">;
-      contact_categories: TableDef<ContactCategoryRow, "value" | "label">;
+      contact_categories: TableDef<LabelRow, "value" | "label">;
+      interest_tags: TableDef<LabelRow, "value" | "label">;
       campaigns: TableDef<
         CampaignRow,
         "project_id" | "name",
@@ -1020,7 +1026,6 @@ export interface Database {
     };
     Enums: {
       status: CommunicationStatus;
-      tag: InterestTag;
     };
     CompositeTypes: Record<string, never>;
   };

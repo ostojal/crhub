@@ -1,5 +1,7 @@
+import { BackLink } from "@/components/back-link";
 import { ContactAdminActions } from "@/components/contacts/contact-admin-actions";
 import { getContactCategories } from "@/lib/categories";
+import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
 import { ContactButtons } from "@/components/email/contact-buttons";
 import {
@@ -10,30 +12,34 @@ import { InteractionsList } from "@/components/interactions/interactions-list";
 import { AuditList } from "@/components/audit/audit-list";
 import { BlockedBadge, blockedText } from "@/components/contacts/blocked-badge";
 import { DeletedBanner } from "@/components/contacts/deleted-banner";
+import { InterestPicker } from "@/components/contacts/interest-picker";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { TaskList } from "@/components/tasks/task-list";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { EmailStatus } from "@/lib/constants";
+import { backLabel, safeBackPath } from "@/lib/back-link";
 import { findBlocked } from "@/lib/campaigns/blocklist";
 import { getCurrentUser, requireContactAccess } from "@/lib/dal";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { PENDING_EMAIL_STATUSES } from "@/lib/email/status";
 import { formatPhoneNumber, phoneHref } from "@/lib/format";
+import { getInterestTags } from "@/lib/interest-tags";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { loadTasks } from "@/lib/tasks";
 import { getTeam, getTeamNames } from "@/lib/team";
-import { ArrowLeftIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
 export default async function ContactDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
 }) {
   const { id: rawId } = await params;
   const contactId = Number(rawId);
@@ -108,16 +114,19 @@ export default async function ContactDetailPage({
   // Kontakt iz korpe otvara samo admin, koji može i da ga vrati
   if (contact.deleted_at && me.role !== "admin") notFound();
 
-  const [blockedMap, team, categories] = await Promise.all([
+  const [blockedMap, team, categories, tags] = await Promise.all([
     findBlocked(supabase, [contact.email]),
     me.role === "user" ? [] : getTeam(supabase),
     getContactCategories(),
+    getInterestTags(),
   ]);
+  const canCreateTag = me.role === "admin";
   const blocked = [...blockedMap.values()][0] ?? null;
 
   const name =
     [contact.first_name, contact.last_name].filter(Boolean).join(" ") || "—";
   const status = contact.contact_status[0] ?? null;
+  const interest = tags.find((tag) => tag.value === status?.interest_tag);
 
   // Zakazan mejl je već pomerio status na "Poslato"; dok ne ode, piše
   // "Zakazano"
@@ -141,8 +150,10 @@ export default async function ContactDetailPage({
     canOpen: me.role === "admin" || email.user_id === me.id,
   }));
 
-  const backHref = me.role === "user" ? "/moji-kontakti" : "/contacts";
-  const backLabel = me.role === "user" ? "Moji kontakti" : "Kontakti";
+  // Bez `from` (veza iz mejla, obeleživač) vraća na listu kontakata
+  const backHref =
+    safeBackPath((await searchParams).from) ??
+    (me.role === "user" ? "/moji-kontakti" : "/contacts");
 
   // Broj telefona je i link za poziv
   const phoneField = (label: string, phone: string | null) => {
@@ -189,13 +200,7 @@ export default async function ContactDetailPage({
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
-      <Link
-        href={backHref}
-        className="mb-4 inline-flex items-center gap-1 text-sm text-foreground/60 hover:text-foreground"
-      >
-        <ArrowLeftIcon className="size-4" />
-        {backLabel}
-      </Link>
+      <BackLink href={backHref} label={backLabel(backHref)} />
 
       {contact.deleted_at && (
         <DeletedBanner
@@ -231,8 +236,15 @@ export default async function ContactDetailPage({
                 pending={hasPendingEmail}
               />
             )}
-            {status?.interest_tag && (
-              <Badge variant="outline">{status.interest_tag}</Badge>
+            {me.role !== "user" ? (
+              <InterestPicker
+                contactId={contact.id}
+                tag={status?.interest_tag}
+                tags={tags}
+                canCreate={canCreateTag}
+              />
+            ) : (
+              interest && <CategoryBadge category={interest} />
             )}
             <BlockedBadge reason={blocked?.reason} />
           </div>
@@ -272,12 +284,15 @@ export default async function ContactDetailPage({
               currentTag={status?.interest_tag ?? null}
               canEditContact={me.role === "admin"}
               categories={categories}
+              tags={tags}
             />
           )}
           <ContactButtons
             contactId={contact.id}
             contactName={name}
             contactEmail={contact.email}
+            tags={tags}
+            canCreateTag={canCreateTag}
           />
         </div>
       </div>

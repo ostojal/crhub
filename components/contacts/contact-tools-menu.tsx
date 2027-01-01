@@ -51,7 +51,7 @@ export function ContactToolsMenu({ onImport }: { onImport: () => void }) {
             <ChevronDownIcon data-icon="inline-end" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-max">
+        <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={onImport}>
             <UploadIcon />
             Uvezi CSV

@@ -1,5 +1,6 @@
 "use client";
 
+import { useContactHref } from "@/components/contact-link";
 import {
   Dialog,
   DialogContent,
@@ -84,6 +85,7 @@ export function QuickSearch({ links }: { links: NavLink[] }) {
     return () => clearTimeout(timer);
   }, [query]);
 
+  const contactHref = useContactHref();
   const folded = foldDiacritics(query.trim());
   const pages: Item[] = links
     .filter(
@@ -104,7 +106,7 @@ export function QuickSearch({ links }: { links: NavLink[] }) {
   const items: Item[] = [
     ...(results?.contacts ?? []).map<Item>((c) => ({
       key: `contact-${c.id}`,
-      href: `/contacts/${c.id}`,
+      href: contactHref(c.id),
       title: c.name,
       detail: c.detail,
       kind: "contact",

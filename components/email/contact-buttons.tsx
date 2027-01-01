@@ -3,6 +3,7 @@
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
 import { LogInteractionDialog } from "@/components/interactions/log-interaction-dialog";
 import { Button } from "@/components/ui/button";
+import type { InterestTag } from "@/lib/constants";
 import { MailIcon, PhoneOutgoingIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -12,10 +13,14 @@ export function ContactButtons({
   contactId,
   contactName,
   contactEmail,
+  tags,
+  canCreateTag,
 }: {
   contactId: number;
   contactName: string;
   contactEmail: string | null;
+  tags: InterestTag[];
+  canCreateTag: boolean;
 }) {
   const [dialog, setDialog] = useState<"compose" | "log" | null>(null);
 
@@ -51,6 +56,8 @@ export function ContactButtons({
       {dialog === "log" && (
         <LogInteractionDialog
           contacts={[{ id: contactId, name: contactName }]}
+          tags={tags}
+          canCreateTag={canCreateTag}
           onClose={() => setDialog(null)}
         />
       )}

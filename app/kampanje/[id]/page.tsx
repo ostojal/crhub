@@ -146,7 +146,7 @@ export default async function CampaignPage({
         )}
         {tab === "leadovi" && (
           <LeadsTab
-            campaignId={campaign.id}
+            campaign={campaign}
             status={param("status")}
             search={param("q") ?? ""}
             page={pageParam(query)}
@@ -352,16 +352,17 @@ async function SequenceTab({
 }
 
 async function LeadsTab({
-  campaignId,
+  campaign,
   status,
   search,
   page,
 }: {
-  campaignId: number;
+  campaign: CampaignRow;
   status: string | undefined;
   search: string;
   page: number;
 }) {
+  const campaignId = campaign.id;
   const supabase = createClient();
   const statusFilter =
     status && isOneOf(status, LEAD_STATUSES) ? (status as LeadStatus) : null;
@@ -369,7 +370,7 @@ async function LeadsTab({
   let query = supabase
     .from("campaign_leads")
     .select(
-      "id, email, status, next_step, next_send_at, last_sent_at, replied_at, last_error, contact_id, contacts(first_name, last_name, company, gender, vocative), email_accounts(email)",
+      "id, email, status, next_step, next_send_at, last_sent_at, replied_at, last_error, contact_id, send_from, send_until, send_any_day, contacts(first_name, last_name, company, gender, vocative), email_accounts(email)",
       { count: "exact" },
     )
     .eq("campaign_id", campaignId)
@@ -438,6 +439,9 @@ async function LeadsTab({
         firstName: lead.contacts?.first_name ?? null,
         gender: lead.contacts?.gender ?? null,
         vocative: lead.contacts?.vocative ?? null,
+        send_from: lead.send_from,
+        send_until: lead.send_until,
+        send_any_day: lead.send_any_day,
       }))}
       total={count ?? 0}
       counts={counts}
@@ -451,6 +455,12 @@ async function LeadsTab({
         label: c.label,
       }))}
       contactStatuses={[...COMMUNICATION_STATUSES]}
+      sendWindow={{
+        timezone: campaign.timezone,
+        send_days: campaign.send_days,
+        window_start: campaign.window_start,
+        window_end: campaign.window_end,
+      }}
     />
   );
 }

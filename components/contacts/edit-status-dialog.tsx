@@ -2,6 +2,12 @@
 
 import { Spinner } from "@/components/ui/spinner";
 import { ContactNames } from "@/components/contact-names";
+import {
+  InterestTagField,
+  KEEP_TAG,
+  NO_TAG,
+  useInterestTag,
+} from "@/components/contacts/interest-tag-field";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -21,12 +27,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { updateContactsStatus } from "@/lib/actions/contacts";
-import { COMMUNICATION_STATUSES, INTEREST_TAGS } from "@/lib/constants";
+import { COMMUNICATION_STATUSES, type InterestTag } from "@/lib/constants";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-
-const NO_TAG = "none";
-const KEEP_TAG = "keep";
 
 export type StatusContact = { id: number; name: string };
 
@@ -36,12 +39,16 @@ export function EditStatusDialog({
   contacts,
   currentStatus,
   currentTag,
+  tags,
+  canCreateTag,
   onClose,
   onSaved,
 }: {
   contacts: StatusContact[];
   currentStatus?: string | null;
   currentTag?: string | null;
+  tags: InterestTag[];
+  canCreateTag: boolean;
   onClose: () => void;
   // Samo kad je izmena uspela (izbor u tabeli se tada poništava)
   onSaved?: () => void;
@@ -51,17 +58,20 @@ export function EditStatusDialog({
   const [status, setStatus] = useState<string>(
     currentStatus ?? COMMUNICATION_STATUSES[0],
   );
-  const [tag, setTag] = useState<string>(
-    isBulk ? KEEP_TAG : (currentTag ?? NO_TAG),
-  );
+  const tag = useInterestTag(isBulk ? KEEP_TAG : (currentTag ?? NO_TAG));
   const [isPending, startTransition] = useTransition();
 
   const handleSubmit = () => {
     startTransition(async () => {
+      const chosen = await tag.resolve();
+      if (!chosen.ok) {
+        toast.error(chosen.error);
+        return;
+      }
       const result = await updateContactsStatus(
         contacts.map((c) => c.id),
         status,
-        tag === KEEP_TAG ? undefined : tag === NO_TAG ? null : tag,
+        chosen.value,
       );
 
       if (result.ok) {
@@ -103,23 +113,14 @@ export function EditStatusDialog({
             </Select>
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="edit-tag">Oznaka interesovanja</Label>
-            <Select value={tag} onValueChange={setTag}>
-              <SelectTrigger id="edit-tag" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {isBulk && <SelectItem value={KEEP_TAG}>Ne menjaj</SelectItem>}
-                <SelectItem value={NO_TAG}>Bez oznake</SelectItem>
-                {INTEREST_TAGS.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {t}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <InterestTagField
+            id="edit-tag"
+            field={tag.field}
+            tags={tags}
+            canCreate={canCreateTag}
+            allowKeep={isBulk}
+            allowNone
+          />
         </div>
 
         <DialogFooter>
@@ -128,7 +129,7 @@ export function EditStatusDialog({
               Otkaži
             </Button>
           </DialogClose>
-          <Button onClick={handleSubmit} disabled={isPending}>
+          <Button onClick={handleSubmit} disabled={isPending || tag.incomplete}>
             {isPending && <Spinner data-icon="inline-start" />}
             {isPending ? "Čuvanje..." : "Sačuvaj"}
           </Button>

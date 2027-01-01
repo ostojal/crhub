@@ -15,6 +15,7 @@ import { findBlocked } from "@/lib/campaigns/blocklist";
 import { requireRole } from "@/lib/dal";
 import { CONTACTS_PAGE_SIZE as PAGE_SIZE } from "@/lib/contacts/page-size";
 import { getPendingEmailContactIds } from "@/lib/email/status";
+import { getInterestTags } from "@/lib/interest-tags";
 import { requireActiveProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { isOneOf } from "@/lib/validate";
@@ -31,8 +32,9 @@ export default async function ContactsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // Kategorije ne zavise od korisnika i projekta, pa se učitavaju uz njih
+  // Kategorije i oznake ne zavise od korisnika i projekta, pa se učitavaju uz njih
   void getContactCategories();
+  void getInterestTags();
   const me = await requireRole("admin", "editor");
   const project = await requireActiveProject();
 
@@ -53,7 +55,10 @@ export default async function ContactsPage({
   const page = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
 
   const supabase = createClient();
-  const categories = await getContactCategories();
+  const [categories, tags] = await Promise.all([
+    getContactCategories(),
+    getInterestTags(),
+  ]);
 
   // Filteri po statusu i dodeli rade preko dodatnih, filtriranih ugnežđenih
   // upita (alias sf/af) — prikazani status i dodela ostaju netaknuti.
@@ -254,6 +259,7 @@ export default async function ContactsPage({
         assignees={(assignees ?? []) as AssigneeOption[]}
         campaigns={campaigns ?? []}
         categories={categories}
+        tags={tags}
       />
     </div>
   );

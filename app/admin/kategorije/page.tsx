@@ -1,4 +1,4 @@
-import { CategoriesSection } from "@/components/admin/categories-section";
+import { LabelListSection } from "@/components/admin/label-list-section";
 import { getContactCategories } from "@/lib/categories";
 import { requireRole } from "@/lib/dal";
 import { fetchAll } from "@/lib/supabase/fetch-all";
@@ -47,7 +47,7 @@ export default async function AdminCategoriesPage() {
           tada važe tri početne kategorije.
         </p>
       ) : (
-        <CategoriesSection categories={categories} counts={counts} />
+        <LabelListSection kind="category" items={categories} counts={counts} />
       )}
     </div>
   );

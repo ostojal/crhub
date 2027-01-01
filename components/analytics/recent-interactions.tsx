@@ -1,12 +1,12 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { RecentInteraction } from "@/lib/analytics";
 import { formatDateTime } from "@/lib/dates";
 import { INTERACTION_TYPE_LABELS, type InteractionType } from "@/lib/constants";
-import Link from "next/link";
 import { useState } from "react";
 
 // Koliko se vidi pre nego što se spisak raširi
@@ -51,12 +51,12 @@ export function RecentInteractionsCard({
                     {formatDateTime(interaction.created_at)}
                   </span>
                   {interaction.contactId ? (
-                    <Link
-                      href={`/contacts/${interaction.contactId}`}
+                    <ContactLink
+                      contactId={interaction.contactId}
                       className="font-medium underline-offset-4 hover:underline"
                     >
                       {interaction.contactName}
-                    </Link>
+                    </ContactLink>
                   ) : (
                     <span className="font-medium">
                       {interaction.contactName}

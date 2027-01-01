@@ -1,10 +1,12 @@
+import { ContactLink } from "@/components/contact-link";
 import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
 import { dashValue, SortableColumnHeader } from "@/components/data-table";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
+import { InterestPicker } from "@/components/contacts/interest-picker";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { Checkbox } from "@/components/ui/checkbox";
-import type { ContactCategory, Role } from "@/lib/constants";
+import type { ContactCategory, InterestTag, Role } from "@/lib/constants";
 import type { BlocklistRow } from "@/lib/database.types";
 import { formatDate } from "@/lib/dates";
 import { formatPhoneNumber } from "@/lib/format";
@@ -76,12 +78,14 @@ type BuildColumnsOptions = {
   viewer: Extract<Role, "admin" | "editor">;
   handlers: ContactActionHandlers;
   categories: ContactCategory[];
+  tags: InterestTag[];
 };
 
 export function buildContactColumns({
   viewer,
   handlers,
   categories,
+  tags,
 }: BuildColumnsOptions): ColumnDef<ContactRow>[] {
   const select: ColumnDef<ContactRow> = {
     id: "select",
@@ -177,12 +181,12 @@ export function buildContactColumns({
       cell: ({ row }) => (
         <div className="max-w-56 min-w-36 whitespace-normal">
           <span className="flex items-center gap-1.5">
-            <Link
-              href={`/contacts/${row.original.id}`}
+            <ContactLink
+              contactId={row.original.id}
               className="font-medium break-words underline-offset-4 hover:underline"
             >
               {contactName(row.original)}
-            </Link>
+            </ContactLink>
             {row.original.notes && (
               <NotebookTextIcon
                 className="size-3.5 shrink-0 text-muted-foreground"
@@ -213,6 +217,19 @@ export function buildContactColumns({
           />
           <BlockedBadge reason={row.original.email_blocked} />
         </div>
+      ),
+    },
+    {
+      id: "interest_tag",
+      accessorFn: (row) => row.contact_status?.[0]?.interest_tag ?? null,
+      header: "Interesovanje",
+      cell: ({ row }) => (
+        <InterestPicker
+          contactId={row.original.id}
+          tag={row.original.contact_status?.[0]?.interest_tag}
+          tags={tags}
+          canCreate={viewer === "admin"}
+        />
       ),
     },
     jobTitle,
@@ -308,6 +325,8 @@ export function columnIdToLabel(columnId: string) {
       return "Dodato";
     case "contact_status":
       return "Status";
+    case "interest_tag":
+      return "Interesovanje";
     case "notes":
       return "Beleška";
     case "assignee":

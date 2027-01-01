@@ -31,11 +31,17 @@ import {
   updateCategory,
 } from "@/lib/actions/categories";
 import {
+  createInterestTag,
+  deleteInterestTag,
+  moveInterestTag,
+  updateInterestTag,
+} from "@/lib/actions/interest-tags";
+import {
   CATEGORY_COLOR_LABELS,
   CATEGORY_COLORS,
   MAX_CATEGORY_LABEL_CHARS,
   type CategoryColor,
-  type ContactCategory,
+  type LabelOption,
 } from "@/lib/constants";
 import type { ActionResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -49,9 +55,41 @@ import {
 import { useState, useTransition, type FormEvent } from "react";
 import { toast } from "sonner";
 
-// Prva boja koju još nijedna kategorija ne koristi
-function freeColor(categories: ContactCategory[]): CategoryColor {
-  const used = new Set(categories.map((c) => c.color));
+// Kategorije kontakata i oznake interesovanja se uređuju na isti način
+const KINDS = {
+  category: {
+    newTitle: "Nova kategorija",
+    title: "Kategorije",
+    editTitle: "Izmeni kategoriju",
+    example: "npr. Medijski",
+    empty: "Još nema nijedne kategorije.",
+    deleteTitle: "Obriši kategoriju",
+    without: "bez kategorije",
+    unused: "Nijedan kontakt nije u ovoj kategoriji.",
+    create: createCategory,
+    update: updateCategory,
+    remove: deleteCategory,
+    move: moveCategory,
+  },
+  tag: {
+    newTitle: "Nova oznaka",
+    title: "Oznake",
+    editTitle: "Izmeni oznaku",
+    example: "npr. Traži ponudu na jesen",
+    empty: "Još nema nijedne oznake.",
+    deleteTitle: "Obriši oznaku",
+    without: "bez oznake",
+    unused: "Nijedan kontakt nema ovu oznaku.",
+    create: createInterestTag,
+    update: updateInterestTag,
+    remove: deleteInterestTag,
+    move: moveInterestTag,
+  },
+} as const;
+
+// Prva boja koju još nijedna stavka ne koristi
+function freeColor(items: LabelOption[]): CategoryColor {
+  const used = new Set(items.map((c) => c.color));
   return CATEGORY_COLORS.find((color) => !used.has(color)) ?? "slate";
 }
 
@@ -84,21 +122,23 @@ function ColorPicker({
   );
 }
 
-export function CategoriesSection({
-  categories,
+export function LabelListSection({
+  kind,
+  items,
   counts,
 }: {
-  categories: ContactCategory[];
+  kind: keyof typeof KINDS;
+  items: LabelOption[];
+  // Koliko kontakata ima koju stavku, po ključu
   counts: Record<string, number>;
 }) {
+  const texts = KINDS[kind];
   const [label, setLabel] = useState("");
-  const [color, setColor] = useState<CategoryColor>(() =>
-    freeColor(categories),
-  );
-  const [editing, setEditing] = useState<ContactCategory | null>(null);
+  const [color, setColor] = useState<CategoryColor>(() => freeColor(items));
+  const [editing, setEditing] = useState<LabelOption | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editColor, setEditColor] = useState<CategoryColor>("slate");
-  const [deleting, setDeleting] = useState<ContactCategory | null>(null);
+  const [deleting, setDeleting] = useState<LabelOption | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const run = (action: () => Promise<ActionResult>, onSuccess?: () => void) => {
@@ -116,25 +156,25 @@ export function CategoriesSection({
   const handleCreate = (event: FormEvent) => {
     event.preventDefault();
     run(
-      () => createCategory(label, color),
+      () => texts.create(label, color),
       () => {
         setLabel("");
-        setColor(freeColor([...categories, { value: "", label, color }]));
+        setColor(freeColor([...items, { value: "", label, color }]));
       },
     );
   };
 
-  const openEdit = (category: ContactCategory) => {
-    setEditing(category);
-    setEditLabel(category.label);
-    setEditColor(category.color);
+  const openEdit = (item: LabelOption) => {
+    setEditing(item);
+    setEditLabel(item.label);
+    setEditColor(item.color);
   };
 
   const handleEdit = (event: FormEvent) => {
     event.preventDefault();
     if (!editing) return;
     run(
-      () => updateCategory(editing.value, editLabel, editColor),
+      () => texts.update(editing.value, editLabel, editColor),
       () => setEditing(null),
     );
   };
@@ -143,19 +183,19 @@ export function CategoriesSection({
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Nova kategorija</CardTitle>
+          <CardTitle>{texts.newTitle}</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleCreate} className="space-y-3">
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-48 flex-1 space-y-2">
-                <Label htmlFor="new-category">Naziv</Label>
+                <Label htmlFor="new-label">Naziv</Label>
                 <Input
-                  id="new-category"
+                  id="new-label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   maxLength={MAX_CATEGORY_LABEL_CHARS}
-                  placeholder="npr. Medijski"
+                  placeholder={texts.example}
                   required
                 />
               </div>
@@ -174,23 +214,21 @@ export function CategoriesSection({
 
       <Card className="mt-6">
         <CardHeader>
-          <CardTitle>Kategorije</CardTitle>
+          <CardTitle>{texts.title}</CardTitle>
         </CardHeader>
         <CardContent>
-          {categories.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Još nema nijedne kategorije.
-            </p>
+          {items.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{texts.empty}</p>
           ) : (
             <ul className="divide-y rounded-md border">
-              {categories.map((category, index) => (
+              {items.map((item, index) => (
                 <li
-                  key={category.value}
+                  key={item.value}
                   className="flex flex-wrap items-center gap-2 p-3"
                 >
-                  <CategoryBadge category={category} />
+                  <CategoryBadge category={item} />
                   <span className="text-xs text-muted-foreground">
-                    {counts[category.value] ?? 0} kontakata
+                    {counts[item.value] ?? 0} kontakata
                   </span>
                   <div className="ms-auto flex gap-1">
                     <Button
@@ -198,9 +236,7 @@ export function CategoriesSection({
                       size="icon-sm"
                       aria-label="Pomeri gore"
                       disabled={isPending || index === 0}
-                      onClick={() =>
-                        run(() => moveCategory(category.value, -1))
-                      }
+                      onClick={() => run(() => texts.move(item.value, -1))}
                     >
                       <ArrowUpIcon />
                     </Button>
@@ -208,8 +244,8 @@ export function CategoriesSection({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Pomeri dole"
-                      disabled={isPending || index === categories.length - 1}
-                      onClick={() => run(() => moveCategory(category.value, 1))}
+                      disabled={isPending || index === items.length - 1}
+                      onClick={() => run(() => texts.move(item.value, 1))}
                     >
                       <ArrowDownIcon />
                     </Button>
@@ -217,7 +253,7 @@ export function CategoriesSection({
                       variant="outline"
                       size="sm"
                       disabled={isPending}
-                      onClick={() => openEdit(category)}
+                      onClick={() => openEdit(item)}
                     >
                       <PencilIcon data-icon="inline-start" />
                       Izmeni
@@ -226,7 +262,7 @@ export function CategoriesSection({
                       variant="ghost"
                       size="sm"
                       disabled={isPending}
-                      onClick={() => setDeleting(category)}
+                      onClick={() => setDeleting(item)}
                     >
                       <Trash2Icon data-icon="inline-start" />
                       Obriši
@@ -245,13 +281,13 @@ export function CategoriesSection({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Izmeni kategoriju</DialogTitle>
+            <DialogTitle>{texts.editTitle}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleEdit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="edit-category">Naziv</Label>
+              <Label htmlFor="edit-label">Naziv</Label>
               <Input
-                id="edit-category"
+                id="edit-label"
                 value={editLabel}
                 onChange={(e) => setEditLabel(e.target.value)}
                 maxLength={MAX_CATEGORY_LABEL_CHARS}
@@ -284,12 +320,12 @@ export function CategoriesSection({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Obriši kategoriju „{deleting?.label}”?
+              {texts.deleteTitle} „{deleting?.label}”?
             </AlertDialogTitle>
             <AlertDialogDescription>
               {deleting && (counts[deleting.value] ?? 0) > 0
-                ? `${counts[deleting.value]} kontakata ostaće bez kategorije. Sami kontakti se ne brišu.`
-                : "Nijedan kontakt nije u ovoj kategoriji."}
+                ? `${counts[deleting.value]} kontakata ostaće ${texts.without}. Sami kontakti se ne brišu.`
+                : texts.unused}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -298,7 +334,7 @@ export function CategoriesSection({
               variant="destructive"
               onClick={() => {
                 const target = deleting;
-                if (target) run(() => deleteCategory(target.value));
+                if (target) run(() => texts.remove(target.value));
               }}
             >
               Obriši

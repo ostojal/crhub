@@ -2,7 +2,8 @@ import "server-only";
 
 import type { Database, LeadStatus } from "@/lib/database.types";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { nextWindowStart, zonedParts, zonedTimeToUtc } from "./time";
+import { earliestLeadSend, NO_TERM } from "./lead-term";
+import { zonedIsoDay, zonedParts, zonedTimeToUtc } from "./time";
 
 type Client = SupabaseClient<Database>;
 
@@ -36,20 +37,6 @@ export function formatInZone(date: Date, timeZone: string): string {
   return `${pad(p.day)}.${pad(p.month)}.${p.year}. ${pad(p.hour)}:${pad(p.minute)}`;
 }
 
-function isoDateInZone(date: Date, timeZone: string): string {
-  const p = zonedParts(date, timeZone);
-  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
-}
-
-// Prvi trenutak u prozoru za slanje, ne pre `at` (ni pre sadašnjeg trenutka)
-function earliestSend(
-  window: Parameters<typeof nextWindowStart>[0],
-  at: Date,
-): Date {
-  const from = new Date(Math.max(at.getTime(), Date.now()));
-  return nextWindowStart(window, from) ?? from;
-}
-
 export async function loadLeadFollowUp(
   supabase: Client,
   leadId: number,
@@ -57,7 +44,7 @@ export async function loadLeadFollowUp(
   const { data: lead } = await supabase
     .from("campaign_leads")
     .select(
-      "id, campaign_id, status, next_step, next_send_at, campaigns(status, timezone, send_days, window_start, window_end, campaign_steps(count))",
+      "id, campaign_id, status, next_step, next_send_at, send_from, send_until, send_any_day, campaigns(status, timezone, send_days, window_start, window_end, campaign_steps(count))",
     )
     .eq("id", leadId)
     .maybeSingle();
@@ -101,14 +88,11 @@ export async function loadLeadFollowUp(
     totalSteps,
     nextSendAt:
       lead.status === "active" && stepsLeft
-        ? formatInZone(
-            earliestSend(campaign, new Date(lead.next_send_at)),
-            campaign.timezone,
-          )
+        ? formatInZone(earliestLeadSend(campaign, lead), campaign.timezone)
         : null,
     campaignActive,
     timezone: campaign.timezone,
-    minDate: isoDateInZone(new Date(), campaign.timezone),
+    minDate: zonedIsoDay(new Date(), campaign.timezone),
     canSchedule,
     note,
   };
@@ -163,6 +147,8 @@ export async function scheduleLeadFollowUp(
       next_send_at: at.toISOString(),
       attempts: 0,
       last_error: null,
+      // Ovaj datum zamenjuje termin dodeljen u leadovima kampanje
+      ...NO_TERM,
     })
     .eq("id", leadId)
     .in("status", ["active", "paused", "completed", "error"]);
@@ -170,6 +156,12 @@ export async function scheduleLeadFollowUp(
 
   return {
     ok: true,
-    sendAt: formatInZone(earliestSend(campaign, at), campaign.timezone),
+    sendAt: formatInZone(
+      earliestLeadSend(campaign, {
+        ...NO_TERM,
+        next_send_at: at.toISOString(),
+      }),
+      campaign.timezone,
+    ),
   };
 }

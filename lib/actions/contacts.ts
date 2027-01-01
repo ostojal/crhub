@@ -1,13 +1,10 @@
 "use server";
 
 import { getContactCategories } from "@/lib/categories";
-import {
-  COMMUNICATION_STATUSES,
-  INTEREST_TAGS,
-  type ContactCategory,
-} from "@/lib/constants";
+import { COMMUNICATION_STATUSES, type ContactCategory } from "@/lib/constants";
 import { logAudit } from "@/lib/audit";
-import { setContactsStatus } from "@/lib/contact-status";
+import { setContactsStatus, setContactStatus } from "@/lib/contact-status";
+import { isInterestTag } from "@/lib/interest-tags";
 import { MAX_BULK } from "@/lib/contacts/bulk";
 import { contactChanges } from "@/lib/contacts/changes";
 import {
@@ -194,17 +191,30 @@ const IMPORT_TEXT_LIMITS = {
   vocative: 100,
 } as const;
 
-// Kontakt bez mejla se prepoznaje po imenu, prezimenu i firmi
+// Kontakt bez mejla se prepoznaje po imenu, prezimenu i firmi. Ime i prezime se
+// porede spojeno: isto puno ime može da bude podeljeno na drugom mestu („Ana
+// Marija” + „Petrović” ili „Ana” + „Marija Petrović”).
 function nameKey(row: {
   first_name: string | null;
   last_name: string | null;
   company: string | null;
 }): string | null {
-  const parts = [row.first_name, row.last_name, row.company].map((v) =>
-    (v ?? "").trim().toLowerCase(),
+  const name = nameWords(`${row.first_name ?? ""} ${row.last_name ?? ""}`);
+  if (name.length === 0) return null;
+  return `${name.join(" ")}|${(row.company ?? "").trim().toLowerCase()}`;
+}
+
+function nameWords(value: string): string[] {
+  return value.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+// Puno ime upisano u jedno polje već sadrži i drugo: kontakt „Petar Petrović”
+// bez prezimena ne sme dopunom da postane „Petar Petrović Petrović”
+function alreadyInName(contact: ExistingContact, value: string): boolean {
+  const present = nameWords(
+    `${contact.first_name ?? ""} ${contact.last_name ?? ""}`,
   );
-  if (!parts[0] && !parts[1]) return null;
-  return parts.join("|");
+  return nameWords(value).every((word) => present.includes(word));
 }
 
 // Uvoz kontakata iz CSV-a. Postojeći kontakt (isti mejl, a bez mejla isto
@@ -345,6 +355,12 @@ export async function importContacts(
     for (const field of Object.keys(row) as (keyof ContactRowInput)[]) {
       const value = row[field];
       const current = match[field as keyof ExistingContact];
+      if (
+        (field === "first_name" || field === "last_name") &&
+        alreadyInName(match, value ?? "")
+      ) {
+        continue;
+      }
       if (value && (current === null || current === "")) {
         Object.assign(patch, { [field]: value });
       }
@@ -648,7 +664,7 @@ export async function updateContactsStatus(
   if (
     interestTag !== undefined &&
     interestTag !== null &&
-    !isOneOf(interestTag, INTEREST_TAGS)
+    !(await isInterestTag(interestTag))
   ) {
     return { ok: false, error: "Nepoznata oznaka." };
   }
@@ -677,4 +693,34 @@ export async function updateContactsStatus(
         ? `Status je izmenjen za ${contactIds.length} kontakata.`
         : "Status je izmenjen.",
   };
+}
+
+// Samo oznaka interesovanja (kolona u tabeli, strana kontakta); null je skida.
+// Status ostaje kakav jeste.
+export async function setContactInterestTag(
+  contactId: number,
+  tag: string | null,
+): Promise<ActionResult> {
+  const ctx = await checkProjectRole("admin", "editor");
+  if (!ctx.ok) return ctx;
+
+  if (!validIds([contactId], 1)) {
+    return { ok: false, error: "Neispravan kontakt." };
+  }
+  if (tag !== null && !(await isInterestTag(tag))) {
+    return { ok: false, error: "Nepoznata oznaka." };
+  }
+
+  const saved = await setContactStatus(
+    createClient(),
+    ctx.project.id,
+    contactId,
+    { interest_tag: tag },
+    ctx.user.email,
+  );
+  if (!saved) return { ok: false, error: "Greška pri čuvanju oznake." };
+
+  revalidateContactPaths();
+  revalidatePath("/contacts/[id]", "page");
+  return { ok: true, message: "Oznaka je sačuvana." };
 }

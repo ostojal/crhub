@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { useProgress } from "@/lib/progress";
 import {
   CopyIcon,
@@ -18,7 +19,6 @@ import {
   UserRoundPlusIcon,
   VoicemailIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { unassignContact } from "@/lib/actions/assignments";
@@ -105,14 +105,14 @@ export function ContactActions({
         </Button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="min-w-max">
+      <DropdownMenuContent align="end">
         {/* Pregled i rad sa kontaktom idu i uredniku; izmena samog kontakta
             (podaci, beleška, brisanje) ostaje adminu */}
         <DropdownMenuItem asChild>
-          <Link href={`/contacts/${contact.id}`}>
+          <ContactLink contactId={contact.id}>
             <ExternalLinkIcon />
             Detalji
-          </Link>
+          </ContactLink>
         </DropdownMenuItem>
 
         <DropdownMenuItem

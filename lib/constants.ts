@@ -25,11 +25,16 @@ export const SEND_WEEKDAYS: ReadonlySet<number> = new Set([1, 2, 3, 4]);
 // Kategorije kontakata se čuvaju u tabeli contact_categories i dodaju iz
 // aplikacije (lib/categories.ts). Ove tri su početne — koriste se i dok
 // db/contacts-categories.sql još nije pokrenut.
-export type ContactCategory = {
+export type LabelOption = {
   value: string;
   label: string;
   color: CategoryColor;
 };
+
+export type ContactCategory = LabelOption;
+
+// Oznaka interesovanja na projektu (tabela interest_tags)
+export type InterestTag = LabelOption;
 
 export const CATEGORY_COLORS = [
   "violet",
@@ -113,11 +118,19 @@ export const COMMUNICATION_STATUSES = [
   "Odbijeno",
 ] as const;
 
-// Vrednosti Postgres enuma `public.tag`
-export const INTEREST_TAGS = [
-  "Bili zainteresovani",
-  "Za sledeći projekat",
-] as const;
+// Oznake interesovanja se čuvaju u tabeli interest_tags i dodaju iz aplikacije
+// (lib/interest-tags.ts). Ove dve su početne — koriste se i dok
+// db/2027-01-1-oznake-i-termini.sql još nije pokrenut.
+export const INTERESTED_TAG = "Bili zainteresovani";
+
+export const DEFAULT_INTEREST_TAGS: InterestTag[] = [
+  { value: INTERESTED_TAG, label: INTERESTED_TAG, color: "pink" },
+  {
+    value: "Za sledeći projekat",
+    label: "Za sledeći projekat",
+    color: "indigo",
+  },
+];
 
 // --- Mejlovi (db/emails.sql) ---
 

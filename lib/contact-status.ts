@@ -2,16 +2,12 @@ import "server-only";
 
 import { logAudit } from "@/lib/audit";
 import { chunks } from "@/lib/supabase/fetch-all";
-import type {
-  CommunicationStatus,
-  Database,
-  InterestTag,
-} from "@/lib/database.types";
+import type { CommunicationStatus, Database } from "@/lib/database.types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type StatusPatch = {
   communication_status?: CommunicationStatus;
-  interest_tag?: InterestTag | null;
+  interest_tag?: string | null;
 };
 
 // Logički jedan red statusa po kontaktu i projektu: ako red postoji, menja se
@@ -134,7 +130,7 @@ export async function setContactStatus(
 
 export type ContactStatusRow = {
   communication_status: CommunicationStatus | null;
-  interest_tag: InterestTag | null;
+  interest_tag: string | null;
   updated_at: string;
 };
 

@@ -7,6 +7,7 @@ import { findBlocked } from "@/lib/campaigns/blocklist";
 import { getContactStatuses } from "@/lib/contact-status";
 import { requireRole } from "@/lib/dal";
 import { getPendingEmailContactIds } from "@/lib/email/status";
+import { getInterestTags } from "@/lib/interest-tags";
 import { requireActiveProject } from "@/lib/projects";
 import { fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
@@ -35,13 +36,14 @@ export default async function MyContactsPage() {
   );
 
   const ids = assignments.map((row) => row.contacts.id);
-  const [statuses, pending, blocked] = await Promise.all([
+  const [statuses, pending, blocked, tags] = await Promise.all([
     getContactStatuses(supabase, project.id, ids),
     getPendingEmailContactIds(supabase, project.id, ids),
     findBlocked(
       supabase,
       assignments.map((row) => row.contacts.email),
     ),
+    getInterestTags(),
   ]);
 
   const contacts: MyContact[] = assignments.map(
@@ -74,7 +76,7 @@ export default async function MyContactsPage() {
         <PageRefresh />
       </div>
 
-      <MyContactsView contacts={contacts} />
+      <MyContactsView contacts={contacts} tags={tags} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactLink } from "@/components/contact-link";
 import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
@@ -31,7 +32,6 @@ import {
   parseEmailLines,
 } from "@/lib/contacts/email-tools";
 import { Trash2Icon } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -149,13 +149,13 @@ export function DeleteByEmailDialog({
                       key={c.id}
                       className="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-1.5"
                     >
-                      <Link
-                        href={`/contacts/${c.id}`}
+                      <ContactLink
+                        contactId={c.id}
                         target="_blank"
                         className="font-medium hover:underline"
                       >
                         {c.name || c.company || "Bez imena"}
-                      </Link>
+                      </ContactLink>
                       <span className="truncate text-xs text-muted-foreground">
                         {c.email}
                         {c.name && c.company ? ` · ${c.company}` : ""}
