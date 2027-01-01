@@ -20,7 +20,7 @@ import { EditStatusDialog } from "@/components/contacts/edit-status-dialog";
 import { ContactToolsMenu } from "@/components/contacts/contact-tools-menu";
 import { BlockedBadge } from "@/components/contacts/blocked-badge";
 import { ContactCard } from "@/components/contacts/contact-card";
-import { InterestPicker } from "@/components/contacts/interest-picker";
+import { LabelPicker } from "@/components/contacts/label-picker";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { ImportContactsDialog } from "@/components/contacts/import-contacts-dialog";
 import { ComposeEmailDialog } from "@/components/email/compose-email-dialog";
@@ -48,6 +48,7 @@ import {
 import { CONTACTS_PAGE_SIZE } from "@/lib/contacts/page-size";
 import { MAX_BULK, TOO_MANY } from "@/lib/contacts/bulk";
 import { formatDate } from "@/lib/dates";
+import { useRowSelect } from "@/lib/use-row-select";
 import { cn } from "@/lib/utils";
 import {
   ChevronsLeftIcon,
@@ -140,8 +141,10 @@ function ContactMobileCard({
   handlers,
   categories,
   tags,
+  rowProps,
 }: {
   row: Row<ContactRow>;
+  rowProps: React.ComponentProps<"article">;
   viewer: Extract<Role, "admin" | "editor">;
   handlers: ContactActionHandlers;
   categories: ContactCategory[];
@@ -154,6 +157,7 @@ function ContactMobileCard({
   return (
     <ContactCard
       contact={contact}
+      rowProps={rowProps}
       name={contactName(contact)}
       selected={row.getIsSelected()}
       onSelect={(value) => row.toggleSelected(value)}
@@ -165,14 +169,25 @@ function ContactMobileCard({
             status={contact.contact_status?.[0]?.communication_status}
             pending={contact.email_pending}
           />
-          <InterestPicker
-            contactId={contact.id}
-            tag={contact.contact_status?.[0]?.interest_tag}
-            tags={tags}
+          <LabelPicker
+            kind="tag"
+            contactIds={[contact.id]}
+            value={contact.contact_status?.[0]?.interest_tag}
+            options={tags}
             canCreate={viewer === "admin"}
           />
           <BlockedBadge reason={contact.email_blocked} />
-          {category && <CategoryBadge category={category} />}
+          {viewer === "admin" ? (
+            <LabelPicker
+              kind="category"
+              contactIds={[contact.id]}
+              value={contact.category}
+              options={categories}
+              canCreate
+            />
+          ) : (
+            category && <CategoryBadge category={category} />
+          )}
         </>
       }
       meta={[
@@ -415,6 +430,17 @@ export function ContactsTable({
       columnVisibility,
       rowSelection,
     },
+  });
+
+  const rowProps = useRowSelect({
+    ids: data.map((row) => String(row.id)),
+    isSelected: (id) => !!rowSelection[id],
+    onChange: (on, off) =>
+      handleSelectionChange((current) => ({
+        ...current,
+        ...Object.fromEntries(off.map((id) => [id, false])),
+        ...Object.fromEntries(on.map((id) => [id, true])),
+      })),
   });
 
   // Filteri žive u URL-u; prazno = bez filtera
@@ -663,6 +689,8 @@ export function ContactsTable({
           contacts={selectedContacts}
           viewer={viewer}
           campaigns={campaigns}
+          categories={categories}
+          tags={tags}
           onAssign={(contacts) => setAssignTarget({ kind: "bulk", contacts })}
           onEditStatus={setStatusTarget}
           onLog={(contacts) =>
@@ -682,6 +710,7 @@ export function ContactsTable({
               <ContactMobileCard
                 key={row.id}
                 row={row}
+                rowProps={rowProps(row.id)}
                 viewer={viewer}
                 handlers={handlers}
                 categories={categories}
@@ -727,6 +756,7 @@ export function ContactsTable({
                 <TableRow
                   key={row.id}
                   data-state={row.getIsSelected() && "selected"}
+                  {...rowProps(row.id)}
                 >
                   {/* Bez `capitalize`: vrednosti se prikazuju tačno onako kako
                     su unete u bazu */}

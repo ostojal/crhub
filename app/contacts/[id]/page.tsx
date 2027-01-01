@@ -12,7 +12,7 @@ import { InteractionsList } from "@/components/interactions/interactions-list";
 import { AuditList } from "@/components/audit/audit-list";
 import { BlockedBadge, blockedText } from "@/components/contacts/blocked-badge";
 import { DeletedBanner } from "@/components/contacts/deleted-banner";
-import { InterestPicker } from "@/components/contacts/interest-picker";
+import { LabelPicker } from "@/components/contacts/label-picker";
 import { StatusPicker } from "@/components/contacts/status-picker";
 import { StatusBadge } from "@/components/status-badge";
 import { TaskList } from "@/components/tasks/task-list";
@@ -237,10 +237,11 @@ export default async function ContactDetailPage({
               />
             )}
             {me.role !== "user" ? (
-              <InterestPicker
-                contactId={contact.id}
-                tag={status?.interest_tag}
-                tags={tags}
+              <LabelPicker
+                kind="tag"
+                contactIds={[contact.id]}
+                value={status?.interest_tag}
+                options={tags}
                 canCreate={canCreateTag}
               />
             ) : (

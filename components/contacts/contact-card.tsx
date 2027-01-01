@@ -27,6 +27,7 @@ export function ContactCard({
   meta,
   menu,
   companyLink = false,
+  rowProps,
   onCompose,
   onLog,
 }: {
@@ -39,6 +40,8 @@ export function ContactCard({
   meta?: string | null;
   menu?: React.ReactNode;
   companyLink?: boolean;
+  // Izbor sa Cmd i Shift (lib/use-row-select.ts)
+  rowProps?: React.ComponentProps<"article">;
   onCompose: () => void;
   onLog: () => void;
 }) {
@@ -48,6 +51,7 @@ export function ContactCard({
 
   return (
     <article
+      {...rowProps}
       className={cn(
         "space-y-3 rounded-xl border bg-card p-3 text-sm",
         selected && "border-primary bg-primary/5",

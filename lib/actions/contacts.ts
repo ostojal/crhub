@@ -3,7 +3,7 @@
 import { getContactCategories } from "@/lib/categories";
 import { COMMUNICATION_STATUSES, type ContactCategory } from "@/lib/constants";
 import { logAudit } from "@/lib/audit";
-import { setContactsStatus, setContactStatus } from "@/lib/contact-status";
+import { setContactsStatus } from "@/lib/contact-status";
 import { isInterestTag } from "@/lib/interest-tags";
 import { MAX_BULK } from "@/lib/contacts/bulk";
 import { contactChanges } from "@/lib/contacts/changes";
@@ -23,7 +23,7 @@ import {
 } from "@/lib/contacts/import-fields";
 import { DELETE_CHUNK } from "@/lib/contacts/email-tools";
 import { parseGender } from "@/lib/email/salutation";
-import { fetchAll } from "@/lib/supabase/fetch-all";
+import { chunks, fetchAll } from "@/lib/supabase/fetch-all";
 import { cleanText, isId, isOneOf, normalizeEmail } from "@/lib/validate";
 import { revalidatePath } from "next/cache";
 
@@ -695,26 +695,26 @@ export async function updateContactsStatus(
   };
 }
 
-// Samo oznaka interesovanja (kolona u tabeli, strana kontakta); null je skida.
+// Samo oznaka interesovanja (kolona u tabeli, strana kontakta, grupna izmena); null je skida.
 // Status ostaje kakav jeste.
-export async function setContactInterestTag(
-  contactId: number,
+export async function setContactsInterestTag(
+  contactIds: number[],
   tag: string | null,
 ): Promise<ActionResult> {
   const ctx = await checkProjectRole("admin", "editor");
   if (!ctx.ok) return ctx;
 
-  if (!validIds([contactId], 1)) {
-    return { ok: false, error: "Neispravan kontakt." };
+  if (!validIds(contactIds, MAX_BULK)) {
+    return { ok: false, error: "Neispravan izbor kontakata." };
   }
   if (tag !== null && !(await isInterestTag(tag))) {
     return { ok: false, error: "Nepoznata oznaka." };
   }
 
-  const saved = await setContactStatus(
+  const saved = await setContactsStatus(
     createClient(),
     ctx.project.id,
-    contactId,
+    contactIds,
     { interest_tag: tag },
     ctx.user.email,
   );
@@ -722,5 +722,76 @@ export async function setContactInterestTag(
 
   revalidateContactPaths();
   revalidatePath("/contacts/[id]", "page");
-  return { ok: true, message: "Oznaka je sačuvana." };
+  return {
+    ok: true,
+    message:
+      contactIds.length > 1
+        ? `Oznaka je izmenjena za ${contactIds.length} kontakata.`
+        : "Oznaka je sačuvana.",
+  };
+}
+
+// Samo kategorija, za jedan ili više kontakata; null je skida. Kategorija je
+// podatak o kontaktu i važi na svim projektima, pa je menja samo admin.
+export async function setContactsCategory(
+  contactIds: number[],
+  category: string | null,
+): Promise<ActionResult> {
+  const me = await checkRole("admin");
+  if (!me) return { ok: false, error: NO_PERMISSION };
+
+  if (!validIds(contactIds, MAX_BULK)) {
+    return { ok: false, error: "Neispravan izbor kontakata." };
+  }
+  if (
+    category !== null &&
+    !(await getContactCategories()).some((c) => c.value === category)
+  ) {
+    return { ok: false, error: "Nepoznata kategorija." };
+  }
+
+  const supabase = createClient();
+  const failed = { ok: false, error: "Greška pri izmeni kategorije." } as const;
+
+  for (const part of chunks([...new Set(contactIds)])) {
+    const { data: before, error: readError } = await supabase
+      .from("contacts")
+      .select("id, first_name, last_name, company, email, category")
+      .is("deleted_at", null)
+      .in("id", part);
+    if (readError) return failed;
+
+    const changed = before.filter((c) => (c.category || null) !== category);
+    if (changed.length === 0) continue;
+
+    const { error } = await supabase
+      .from("contacts")
+      .update({ category })
+      .in(
+        "id",
+        changed.map((c) => c.id),
+      );
+    if (error) return failed;
+
+    await logAudit(
+      supabase,
+      changed.map((contact) => ({
+        action: "contact.update" as const,
+        actor: me.email,
+        contactId: contact.id,
+        subject: contactLabel(contact),
+        details: { changes: contactChanges(contact, { category }) },
+      })),
+    );
+  }
+
+  revalidateContactPaths();
+  revalidatePath("/contacts/[id]", "page");
+  return {
+    ok: true,
+    message:
+      contactIds.length > 1
+        ? `Kategorija je izmenjena za ${contactIds.length} kontakata.`
+        : "Kategorija je sačuvana.",
+  };
 }
