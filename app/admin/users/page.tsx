@@ -1,35 +1,22 @@
+import { loadUsers } from "@/lib/screens/admin";
 import { AddUserDialog } from "@/components/admin/add-user-dialog";
 import { UsersTable } from "@/components/admin/users-table";
-import { ROLES } from "@/lib/constants";
 import { requireRole } from "@/lib/dal";
-import { createClient } from "@/lib/supabase/server";
-import { isOneOf } from "@/lib/validate";
 
 export default async function AdminUsersPage() {
   const me = await requireRole("admin");
 
-  const supabase = createClient();
-  const { data: users, error } = await supabase
-    .from("users")
-    .select("id, email, full_name, role, created_at")
-    .order("created_at", { ascending: false });
+  const users = await loadUsers().catch((error: Error) => error);
 
-  if (error) {
+  if (users instanceof Error) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
-          Greška pri učitavanju korisnika: {error.message}
+          Greška pri učitavanju korisnika: {users.message}
         </p>
       </div>
     );
   }
-
-  // Nalozi na čekanju idu na vrh da ih admin odmah primeti; uloga može
-  // biti i '' i null (default kolone je ''), oba znače "na čekanju"
-  const hasRole = (role: string | null) => !!role && isOneOf(role, ROLES);
-  const sorted = [...(users ?? [])].sort(
-    (a, b) => Number(hasRole(a.role)) - Number(hasRole(b.role)),
-  );
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
@@ -38,7 +25,7 @@ export default async function AdminUsersPage() {
         <AddUserDialog />
       </div>
 
-      <UsersTable users={sorted} currentUserId={me.id} />
+      <UsersTable users={users} currentUserId={me.id} />
     </div>
   );
 }

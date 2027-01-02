@@ -2,8 +2,6 @@ import AuthenticationServices
 import SwiftUI
 
 struct LoginView: View {
-    let onSignedIn: () -> Void
-
     @State private var isWorking = false
     @State private var error: String?
 
@@ -66,7 +64,8 @@ struct LoginView: View {
             defer { isWorking = false }
             do {
                 try await Session.shared.signIn()
-                onSignedIn()
+                await AppModel.shared.signedIn()
+                error = AppModel.shared.session == nil ? AppModel.shared.sessionError : nil
             } catch ASWebAuthenticationSessionError.canceledLogin {
                 // Prozor je zatvoren; nema šta da se javi
             } catch {

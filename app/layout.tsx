@@ -2,7 +2,6 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { ProgressBar } from "@/components/progress-bar";
 import { Toaster } from "@/components/ui/sonner";
 import { APP_NAME } from "@/lib/constants";
-import { isIosApp } from "@/lib/ios/app";
 import { cn } from "@/lib/utils";
 import type { Metadata, Viewport } from "next";
 import { SessionProvider } from "next-auth/react";
@@ -44,19 +43,16 @@ export const metadata: Metadata = {
   appleWebApp: { title: APP_NAME, statusBarStyle: "default" },
 };
 
-export async function generateViewport(): Promise<Viewport> {
-  return {
-    // Bez ovoga iOS ne javlja koliko mesta zauzima crtica na dnu ekrana
-    // (safe-area-inset), pa bi prekrila donju traku. U aplikaciji za iPhone
-    // trake crta sistem i sam odmiče sadržaj od njih.
-    viewportFit: (await isIosApp()) ? "auto" : "cover",
-    // Iste boje kao --background u globals.css
-    themeColor: [
-      { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-      { media: "(prefers-color-scheme: dark)", color: "#09090b" },
-    ],
-  };
-}
+export const viewport: Viewport = {
+  // Bez ovoga iOS ne javlja koliko mesta zauzima crtica na dnu ekrana
+  // (safe-area-inset), pa bi prekrila donju traku
+  viewportFit: "cover",
+  // Iste boje kao --background u globals.css
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090b" },
+  ],
+};
 
 export default async function RootLayout({
   children,
@@ -69,7 +65,6 @@ export default async function RootLayout({
   return (
     <html
       lang="sr-Latn"
-      data-ios-app={(await isIosApp()) || undefined}
       className={cn(
         "h-full",
         "antialiased",
