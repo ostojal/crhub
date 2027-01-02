@@ -1,3 +1,4 @@
+import { loadCampaigns } from "@/lib/screens/campaigns";
 import { CampaignsNav } from "@/components/campaigns/campaigns-nav";
 import { NewCampaignButton } from "@/components/campaigns/new-campaign-button";
 import { CampaignStatusBadge } from "@/components/campaigns/status-badges";
@@ -14,7 +15,6 @@ import {
 } from "@/components/ui/table";
 import { requireRole } from "@/lib/dal";
 import { requireActiveProject } from "@/lib/projects";
-import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 
 function percent(part: number, whole: number): string {
@@ -25,44 +25,17 @@ function percent(part: number, whole: number): string {
 export default async function CampaignsPage() {
   await requireRole("admin", "editor");
   const project = await requireActiveProject();
-  const supabase = createClient();
-
-  // Brojevi se računaju u bazi i stižu istim upitom, umesto po pet zasebnih za
-  // svaku kampanju
-  const { data: campaigns, error } = await supabase
-    .from("campaigns")
-    .select(
-      "id, name, status, track_opens, created_at, started_at, leads:campaign_leads(count), replied:campaign_leads(count), bounced:campaign_leads(count), sent:emails(count), opened:emails(count)",
-    )
-    .eq("project_id", project.id)
-    .not("replied.replied_at", "is", null)
-    .eq("bounced.status", "bounced")
-    .not("sent.campaign_step", "is", null)
-    .eq("sent.status", "sent")
-    .not("opened.opened_at", "is", null)
-    .order("created_at", { ascending: false });
-
-  if (error) {
+  const rows = await loadCampaigns(project).catch((error: Error) => error);
+  if (rows instanceof Error) {
     return (
       <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
-          Greška pri učitavanju kampanja: {error.message}. Proveri da je
-          pokrenut db/campaigns.sql.
+          Greška pri učitavanju kampanja: {rows.message}. Proveri da je pokrenut
+          db/campaigns.sql.
         </p>
       </div>
     );
   }
-
-  const rows = (campaigns ?? []).map((campaign) => ({
-    ...campaign,
-    stats: {
-      leads: campaign.leads[0]?.count ?? 0,
-      replied: campaign.replied[0]?.count ?? 0,
-      sent: campaign.sent[0]?.count ?? 0,
-      opened: campaign.opened[0]?.count ?? 0,
-      bounced: campaign.bounced[0]?.count ?? 0,
-    },
-  }));
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:py-8">

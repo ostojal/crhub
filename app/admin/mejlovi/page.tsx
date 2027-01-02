@@ -1,47 +1,21 @@
+import { loadEmailSettings } from "@/lib/screens/admin";
 import { AttachmentTemplatesSection } from "@/components/admin/attachment-templates-section";
 import { CcBccSection } from "@/components/admin/cc-bcc-section";
 import { EmailTemplatesSection } from "@/components/admin/email-templates-section";
 import { FollowUpSettingsSection } from "@/components/admin/follow-up-settings-section";
 import { requireRole } from "@/lib/dal";
-import { getFollowUpSettings } from "@/lib/follow-up";
 import { requireActiveProject } from "@/lib/projects";
-import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminEmailsPage() {
   await requireRole("admin");
   const project = await requireActiveProject();
 
-  const supabase = createClient();
-
-  const [templatesRes, attachmentsRes, ccRes, followUpSettings] =
-    await Promise.all([
-      // Šabloni i prilozi pripadaju projektu; CC/BCC adrese i rokovi za
-      // follow up su zajednički
-      supabase
-        .from("email_templates")
-        .select("id, name, subject, body")
-        .eq("project_id", project.id)
-        .order("name", { ascending: true }),
-      supabase
-        .from("attachment_templates")
-        .select("id, name, size_bytes, mime_type")
-        .eq("project_id", project.id)
-        .order("name", { ascending: true }),
-      supabase
-        .from("cc_bcc_options")
-        .select("id, email, label")
-        .order("email", { ascending: true }),
-      getFollowUpSettings(supabase),
-    ]);
-
-  const error =
-    templatesRes.error ?? attachmentsRes.error ?? ccRes.error ?? null;
-
-  if (error) {
+  const data = await loadEmailSettings(project).catch((error: Error) => error);
+  if (data instanceof Error) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
         <p className="text-sm text-red-500">
-          Greška pri učitavanju podataka: {error.message}
+          Greška pri učitavanju podataka: {data.message}
         </p>
       </div>
     );
@@ -60,10 +34,10 @@ export default async function AdminEmailsPage() {
       </p>
 
       <div className="space-y-6">
-        <EmailTemplatesSection templates={templatesRes.data ?? []} />
-        <AttachmentTemplatesSection attachments={attachmentsRes.data ?? []} />
-        <CcBccSection options={ccRes.data ?? []} />
-        <FollowUpSettingsSection settings={followUpSettings} />
+        <EmailTemplatesSection templates={data.templates} />
+        <AttachmentTemplatesSection attachments={data.attachments} />
+        <CcBccSection options={data.ccOptions} />
+        <FollowUpSettingsSection settings={data.followUpSettings} />
       </div>
     </div>
   );

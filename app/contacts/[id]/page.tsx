@@ -1,13 +1,9 @@
 import { BackLink } from "@/components/back-link";
 import { ContactAdminActions } from "@/components/contacts/contact-admin-actions";
-import { getContactCategories } from "@/lib/categories";
 import { CategoryBadge } from "@/components/category-badge";
 import { CopyButton } from "@/components/copy-button";
 import { ContactButtons } from "@/components/email/contact-buttons";
-import {
-  ContactEmailsList,
-  type ContactEmailItem,
-} from "@/components/email/contact-emails-list";
+import { ContactEmailsList } from "@/components/email/contact-emails-list";
 import { InteractionsList } from "@/components/interactions/interactions-list";
 import { AuditList } from "@/components/audit/audit-list";
 import { BlockedBadge, blockedText } from "@/components/contacts/blocked-badge";
@@ -18,18 +14,12 @@ import { StatusBadge } from "@/components/status-badge";
 import { TaskList } from "@/components/tasks/task-list";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { EmailStatus } from "@/lib/constants";
 import { backLabel, safeBackPath } from "@/lib/back-link";
-import { findBlocked } from "@/lib/campaigns/blocklist";
 import { getCurrentUser, requireContactAccess } from "@/lib/dal";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
-import { PENDING_EMAIL_STATUSES } from "@/lib/email/status";
 import { formatPhoneNumber, phoneHref } from "@/lib/format";
-import { getInterestTags } from "@/lib/interest-tags";
 import { requireActiveProject } from "@/lib/projects";
-import { createClient } from "@/lib/supabase/server";
-import { loadTasks } from "@/lib/tasks";
-import { getTeam, getTeamNames } from "@/lib/team";
+import { loadContactDetail } from "@/lib/screens/contact";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -45,8 +35,6 @@ export default async function ContactDetailPage({
   const contactId = Number(rawId);
   if (!Number.isInteger(contactId) || contactId <= 0) notFound();
 
-  const supabase = createClient();
-
   // Korisnika niže traži requireContactAccess; upit kreće zajedno sa projektom
   void getCurrentUser();
 
@@ -54,101 +42,32 @@ export default async function ContactDetailPage({
   // mejlovi se prikazuju samo za aktivan projekat
   const project = await requireActiveProject();
 
-  // Provera pristupa i podaci idu istim kruženjem do baze — svi znaju
-  // contactId. Kad pristupa nema, requireContactAccess preusmerava i render
-  // nikad ne stigne do dohvaćenih redova.
-  const [
-    me,
-    { data: contact },
-    { data: interactions },
-    { data: emails },
-    tasks,
-    { data: audit },
-    names,
-  ] = await Promise.all([
+  // Kad pristupa nema, requireContactAccess preusmerava
+  const detail = await loadContactDetail(
     requireContactAccess(contactId, project.id),
-    supabase
-      .from("contacts")
-      .select(
-        "*, contact_status(communication_status, interest_tag, updated_at), assignments(assigned_at, users(id, full_name, email))",
-      )
-      .eq("id", contactId)
-      .eq("contact_status.project_id", project.id)
-      .eq("assignments.project_id", project.id)
-      .order("updated_at", {
-        referencedTable: "contact_status",
-        ascending: false,
-      })
-      .maybeSingle(),
-    supabase
-      .from("interactions")
-      .select("id, user_id, type, notes, created_at, users(full_name, email)")
-      .eq("project_id", project.id)
-      .eq("contact_id", contactId)
-      .order("created_at", { ascending: false })
-      .limit(100),
-    // Samo zaglavlja; telo mejla se učitava na klik (getEmailDetails)
-    supabase
-      .from("emails")
-      .select(
-        "id, user_id, subject, status, error, scheduled_at, sent_at, users(full_name, email)",
-      )
-      .eq("project_id", project.id)
-      .eq("contact_id", contactId)
-      .order("created_at", { ascending: false })
-      .limit(50),
-    loadTasks(supabase, { projectId: project.id, contactId }),
-    // Izmene na ovom projektu i one koje važe svuda (podaci kontakta)
-    supabase
-      .from("audit_log")
-      .select("id, action, actor, subject, details, created_at, contact_id")
-      .eq("contact_id", contactId)
-      .or(`project_id.is.null,project_id.eq.${project.id}`)
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(30),
-    getTeamNames(supabase),
-  ]);
-
-  if (!contact) notFound();
-  // Kontakt iz korpe otvara samo admin, koji može i da ga vrati
-  if (contact.deleted_at && me.role !== "admin") notFound();
-
-  const [blockedMap, team, categories, tags] = await Promise.all([
-    findBlocked(supabase, [contact.email]),
-    me.role === "user" ? [] : getTeam(supabase),
-    getContactCategories(),
-    getInterestTags(),
-  ]);
-  const canCreateTag = me.role === "admin";
-  const blocked = [...blockedMap.values()][0] ?? null;
-
-  const name =
-    [contact.first_name, contact.last_name].filter(Boolean).join(" ") || "—";
-  const status = contact.contact_status[0] ?? null;
-  const interest = tags.find((tag) => tag.value === status?.interest_tag);
-
-  // Zakazan mejl je već pomerio status na "Poslato"; dok ne ode, piše
-  // "Zakazano"
-  const hasPendingEmail = (emails ?? []).some((email) =>
-    (PENDING_EMAIL_STATUSES as readonly string[]).includes(email.status),
+    project,
+    contactId,
   );
-  const assignment = contact.assignments[0] ?? null;
-  const assigneeName =
-    assignment?.users?.full_name || assignment?.users?.email || null;
-
-  const emailItems: ContactEmailItem[] = (emails ?? []).map((email) => ({
-    id: email.id,
-    subject: email.subject,
-    status: email.status as EmailStatus,
-    scheduled_at: email.scheduled_at,
-    sent_at: email.sent_at,
-    error: email.error,
-    senderName: email.users?.full_name || email.users?.email || "—",
-    // Isto pravilo koje primenjuje getEmailDetails — bez ovoga bi dugme
-    // "Prikaži" stajalo i na tuđim mejlovima, samo da vrati grešku
-    canOpen: me.role === "admin" || email.user_id === me.id,
-  }));
+  if (!detail) notFound();
+  const {
+    me,
+    contact,
+    name,
+    status,
+    hasPendingEmail,
+    assigneeName,
+    blocked,
+    interactions,
+    emails,
+    tasks,
+    audit,
+    names,
+    team,
+    categories,
+    tags,
+  } = detail;
+  const canCreateTag = me.role === "admin";
+  const interest = tags.find((tag) => tag.value === status?.interest_tag);
 
   // Bez `from` (veza iz mejla, obeleživač) vraća na listu kontakata
   const backHref =
@@ -376,7 +295,7 @@ export default async function ContactDetailPage({
             {/* Isto pravilo koje primenjuju same akcije: admin sve, ostali
                 samo svoje unose */}
             <InteractionsList
-              interactions={interactions ?? []}
+              interactions={interactions}
               canEditId={me.role === "admin" ? "all" : me.id}
             />
           </CardContent>
@@ -387,7 +306,7 @@ export default async function ContactDetailPage({
             <CardTitle>Mejlovi</CardTitle>
           </CardHeader>
           <CardContent>
-            <ContactEmailsList emails={emailItems} />
+            <ContactEmailsList emails={emails} />
           </CardContent>
         </Card>
 
@@ -396,7 +315,7 @@ export default async function ContactDetailPage({
             <CardTitle>Istorija izmena</CardTitle>
           </CardHeader>
           <CardContent>
-            <AuditList entries={audit ?? []} names={names} />
+            <AuditList entries={audit} names={names} />
           </CardContent>
         </Card>
       </div>

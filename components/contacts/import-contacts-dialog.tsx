@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  buildContactRows,
+  guessContactTargets,
+  SKIP_COLUMN,
+  type ContactColumn,
+} from "@/lib/csv-import";
 import { CsvColumnSample } from "@/components/csv-column-sample";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
@@ -28,27 +34,17 @@ import {
   CONTACT_IMPORT_CHUNK,
   CONTACT_IMPORT_FIELDS,
   MAX_CONTACT_IMPORT_ROWS,
-  guessContactColumns,
-  type ContactImportField,
-  type ContactImportRow,
 } from "@/lib/contacts/import-fields";
-import {
-  FULL_NAME_FIELDS,
-  isFullNameField,
-  isSameImportField,
-  splitFullName,
-  withFullNameColumn,
-  type FullNameField,
-} from "@/lib/person-name";
+import { FULL_NAME_FIELDS, isSameImportField } from "@/lib/person-name";
 import { readCsvFile } from "@/lib/read-csv-file";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
-const SKIP = "__skip";
+const SKIP = SKIP_COLUMN;
 const NO_CATEGORY = "__none";
 
-type Target = ContactImportField | FullNameField | typeof SKIP;
+type Target = ContactColumn;
 
 export function ImportContactsDialog({
   categories,
@@ -82,31 +78,8 @@ export function ImportContactsDialog({
     FULL_NAME_FIELDS.some((f) => mapped.has(f.key)) ||
     mapped.has("company");
 
-  const assignDefaults = (parsed: string[][], header: boolean) => {
-    const cols = Math.max(0, ...parsed.slice(0, 50).map((r) => r.length));
-    const guessed = header ? guessContactColumns(parsed[0] ?? []) : [];
-    let next: Target[] = Array.from(
-      { length: cols },
-      (_, i) => guessed[i] ?? SKIP,
-    );
-    if (header) {
-      next = withFullNameColumn(next, parsed[0] ?? [], parsed.slice(1), SKIP);
-    }
-
-    // Kolona u kojoj su vrednosti mejlovi, i kad se zaglavlje ne prepozna
-    if (!next.includes("email")) {
-      const sample = (header ? parsed.slice(1) : parsed).slice(0, 20);
-      for (let col = 0; col < cols; col += 1) {
-        if (next[col] !== SKIP) continue;
-        const hits = sample.filter((r) => /@/.test(r[col] ?? "")).length;
-        if (hits >= Math.max(1, Math.floor(sample.length / 2))) {
-          next[col] = "email";
-          break;
-        }
-      }
-    }
-    setTargets(next);
-  };
+  const assignDefaults = (parsed: string[][], header: boolean) =>
+    setTargets(guessContactTargets(parsed, header));
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
@@ -135,27 +108,8 @@ export function ImportContactsDialog({
       }),
     );
 
-  const buildRows = (): ContactImportRow[] =>
-    dataRows
-      .map((row) => {
-        const contact: ContactImportRow = {};
-        targets.forEach((target, i) => {
-          const value = (row[i] ?? "").trim();
-          if (target === SKIP || !value) return;
-          if (!isFullNameField(target)) {
-            contact[target] = value;
-            return;
-          }
-          const name = splitFullName(value, target);
-          if (name.first_name) contact.first_name = name.first_name;
-          if (name.last_name) contact.last_name = name.last_name;
-        });
-        return contact;
-      })
-      .filter((contact) => Object.keys(contact).length > 0);
-
   const runImport = async () => {
-    const all = buildRows();
+    const all = buildContactRows(dataRows, targets);
     if (all.length === 0) {
       toast.error("Nijedan red nema podatke u izabranim kolonama.");
       return;

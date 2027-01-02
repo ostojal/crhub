@@ -159,3 +159,17 @@ export function nextWindowStart(
 
   return null;
 }
+
+// Kada se otvara sledeći prozor za slanje, za zaglavlje kampanje
+export function describeWindow(nextStart: Date, timeZone: string): string {
+  if (nextStart.getTime() <= Date.now()) {
+    return "Slanje je u toku (prozor za slanje je otvoren).";
+  }
+  const when = nextStart.toLocaleString("sr-Latn-RS", {
+    timeZone,
+    weekday: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `Sledeći prozor za slanje: ${when} (${timeZone}).`;
+}

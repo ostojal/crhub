@@ -6,6 +6,7 @@ import {
   OAUTH_ACCOUNT_STATE_COOKIE,
   OAUTH_STATE_COOKIE,
 } from "@/lib/email/google";
+import { takeIosConnect } from "@/lib/ios/google";
 import { createClient } from "@/lib/supabase/server";
 import { escapeLike } from "@/lib/validate";
 import { cookies } from "next/headers";
@@ -16,10 +17,21 @@ import type { NextRequest } from "next/server";
 // servera — inače svaki neuspeh izgleda isto i ne zna se šta da se popravi
 type Outcome = "connected" | "denied" | "state" | "google" | "mismatch" | "db";
 
-function back(request: NextRequest, outcome: Outcome) {
+// Ako je povezivanje krenulo iz aplikacije za iPhone, vraća se u nju
+async function finish(request: NextRequest, path: string, outcome: string) {
+  if (await takeIosConnect()) {
+    return new NextResponse(null, {
+      status: 302,
+      headers: { Location: `crhub://gmail?gmail=${outcome}` },
+    });
+  }
   return NextResponse.redirect(
-    new URL(`/mejlovi?gmail=${outcome}`, request.nextUrl),
+    new URL(`${path}?gmail=${outcome}`, request.nextUrl),
   );
+}
+
+function back(request: NextRequest, outcome: Outcome) {
+  return finish(request, "/mejlovi", outcome);
 }
 
 // Ishod povezivanja naloga za kampanje ide na /kampanje/nalozi?gmail=...
@@ -27,9 +39,7 @@ type AccountOutcome =
   "connected" | "denied" | "state" | "google" | "db" | "scope";
 
 function backToAccounts(request: NextRequest, outcome: AccountOutcome) {
-  return NextResponse.redirect(
-    new URL(`/kampanje/nalozi?gmail=${outcome}`, request.nextUrl),
-  );
+  return finish(request, "/kampanje/nalozi", outcome);
 }
 
 // Gmail nalog za kampanje: bilo koji Google nalog, sa dozvolom za čitanje

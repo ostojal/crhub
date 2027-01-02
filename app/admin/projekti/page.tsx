@@ -1,51 +1,11 @@
-import {
-  ProjectsSection,
-  type AdminProject,
-} from "@/components/admin/projects-section";
-import { NOT_NOTE_FILTER } from "@/lib/constants";
+import { loadProjectList } from "@/lib/screens/admin";
+import { ProjectsSection } from "@/components/admin/projects-section";
 import { requireRole } from "@/lib/dal";
-import { getActiveProject, getAllProjects } from "@/lib/projects";
-import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminProjectsPage() {
   await requireRole("admin");
 
-  const [projects, active] = await Promise.all([
-    getAllProjects(),
-    getActiveProject(),
-  ]);
-
-  const supabase = createClient();
-
-  // Koliko je na kom projektu upisano — po tome se vidi da li se projekat
-  // uopšte može obrisati
-  const rows: AdminProject[] = await Promise.all(
-    projects.map(async (project) => {
-      const [assignments, interactions, emails] = await Promise.all([
-        supabase
-          .from("assignments")
-          .select("id", { count: "exact", head: true })
-          .eq("project_id", project.id),
-        // Beleške nisu kontaktiranje — isto pravilo kao svuda u analitici
-        supabase
-          .from("interactions")
-          .select("id", { count: "exact", head: true })
-          .eq("project_id", project.id)
-          .or(NOT_NOTE_FILTER),
-        supabase
-          .from("emails")
-          .select("id", { count: "exact", head: true })
-          .eq("project_id", project.id),
-      ]);
-
-      return {
-        ...project,
-        assignments: assignments.count ?? 0,
-        interactions: interactions.count ?? 0,
-        emails: emails.count ?? 0,
-      };
-    }),
-  );
+  const { projects: rows, active } = await loadProjectList();
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8">
@@ -55,7 +15,7 @@ export default async function AdminProjectsPage() {
         mejlove. Projekat na kom se radi bira se u zaglavlju.
       </p>
 
-      {projects.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="rounded-md border p-6 text-center text-sm text-muted-foreground">
           Nema nijednog projekta — pokreni db/projects.sql u Supabase SQL
           editoru.

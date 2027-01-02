@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  buildLeadRows,
+  guessLeadTargets,
+  type LeadColumn,
+} from "@/lib/csv-import";
 import { ContactLink } from "@/components/contact-link";
 import { CsvColumnSample } from "@/components/csv-column-sample";
 import { useProgress } from "@/lib/progress";
@@ -54,7 +59,6 @@ import {
   importCampaignLeads,
   updateCampaignLeads,
   type ContactFilter,
-  type ImportLeadRow,
   type LeadAction,
 } from "@/lib/actions/campaigns";
 import {
@@ -62,13 +66,7 @@ import {
   LEAD_STATUSES,
   MAX_IMPORT_ROWS,
 } from "@/lib/campaigns/constants";
-import {
-  guessEmailColumn,
-  guessMapping,
-  LEAD_FIELDS,
-  parseCsv,
-  type LeadFieldKey,
-} from "@/lib/campaigns/csv";
+import { LEAD_FIELDS, parseCsv } from "@/lib/campaigns/csv";
 import { hasTerm, termLabel } from "@/lib/campaigns/lead-term";
 import { normalizeFieldKey } from "@/lib/campaigns/render";
 import { zonedIsoDay, type SendWindow } from "@/lib/campaigns/time";
@@ -94,14 +92,7 @@ import {
   UserPlusIcon,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  FULL_NAME_FIELDS,
-  isFullNameField,
-  isSameImportField,
-  splitFullName,
-  withFullNameColumn,
-  type FullNameField,
-} from "@/lib/person-name";
+import { FULL_NAME_FIELDS, isSameImportField } from "@/lib/person-name";
 import { readCsvFile } from "@/lib/read-csv-file";
 import { useRouter } from "next/navigation";
 import {
@@ -884,7 +875,7 @@ function AddContactsDialog({
 
 // --- CSV import ---
 
-type ColumnTarget = LeadFieldKey | FullNameField | "custom" | "skip";
+type ColumnTarget = LeadColumn;
 
 function ImportCsvDialog({
   campaignId,
@@ -910,35 +901,8 @@ function ImportCsvDialog({
   const dataRows = hasHeader ? rows.slice(1) : rows;
   const emailColumns = targets.filter((t) => t === "email").length;
 
-  const assignDefaults = (parsed: string[][], header: boolean) => {
-    const cols = Math.max(0, ...parsed.slice(0, 50).map((r) => r.length));
-    const heads = header ? (parsed[0] ?? []) : [];
-    const mapping = header ? guessMapping(heads) : {};
-    if (mapping.email === undefined) {
-      const guess = guessEmailColumn(header ? parsed.slice(1) : parsed);
-      if (guess !== null && !Object.values(mapping).includes(guess)) {
-        mapping.email = guess;
-      }
-    }
-    const next: ColumnTarget[] = Array.from({ length: cols }, () =>
-      header ? "custom" : "skip",
-    );
-    for (const [key, index] of Object.entries(mapping)) {
-      if (index !== undefined) next[index] = key as LeadFieldKey;
-    }
-    // Kolone bez naziva nemaju smisla kao placeholder
-    if (header) {
-      next.forEach((t, i) => {
-        if (t === "custom" && !normalizeFieldKey(heads[i] ?? ""))
-          next[i] = "skip";
-      });
-    }
-    setTargets(
-      header
-        ? withFullNameColumn<ColumnTarget>(next, heads, parsed.slice(1), "skip")
-        : next,
-    );
-  };
+  const assignDefaults = (parsed: string[][], header: boolean) =>
+    setTargets(guessLeadTargets(parsed, header));
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
@@ -973,28 +937,10 @@ function ImportCsvDialog({
       }),
     );
 
-  const buildRows = (): ImportLeadRow[] =>
-    dataRows.map((row) => {
-      const lead: ImportLeadRow = { email: "" };
-      const custom: Record<string, string> = {};
-      targets.forEach((target, i) => {
-        const value = (row[i] ?? "").trim();
-        if (!value || target === "skip") return;
-        if (target === "custom") {
-          const key = normalizeFieldKey(headers[i] ?? "");
-          if (key) custom[key] = value;
-        } else if (isFullNameField(target)) {
-          Object.assign(lead, splitFullName(value, target));
-        } else {
-          lead[target] = value;
-        }
-      });
-      if (Object.keys(custom).length > 0) lead.custom = custom;
-      return lead;
-    });
-
   const runImport = async () => {
-    const all = buildRows().filter((r) => r.email);
+    const all = buildLeadRows(dataRows, targets, headers).filter(
+      (r) => r.email,
+    );
     if (all.length === 0) {
       toast.error("Nijedan red nema mejl adresu.");
       return;
