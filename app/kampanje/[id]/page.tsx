@@ -188,11 +188,20 @@ async function LeadsTab({
   search: string;
   page: number;
 }) {
-  const { outOfRange, ...leads } = await loadCampaignLeads(campaign, {
+  const data = await loadCampaignLeads(campaign, {
     status,
     search,
     page,
-  });
+  }).catch((error: Error) => error);
+  if (data instanceof Error) {
+    return (
+      <p className="text-sm text-red-500">
+        Greška pri učitavanju leadova: {data.message}. Leadovi su sačuvani.
+        Proveri da su pokrenute sve skripte iz foldera db/.
+      </p>
+    );
+  }
+  const { outOfRange, ...leads } = data;
   if (outOfRange) {
     const target = new URLSearchParams({ tab: "leadovi" });
     if (leads.statusFilter) target.set("status", leads.statusFilter);

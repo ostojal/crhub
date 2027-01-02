@@ -307,6 +307,8 @@ export async function loadCampaignLeads(
   // Strana van opsega (stari link, uklonjeni leadovi)
   const outOfRange =
     page > 1 && (error?.code === "PGRST103" || leads?.length === 0);
+  // Prazan spisak bi izgledao kao da su leadovi nestali
+  if (error && !outOfRange) throw new Error(error.message);
 
   const counts: Partial<Record<LeadStatus, number>> = Object.fromEntries(
     statusCounts.filter(([, n]) => n > 0),
