@@ -10,38 +10,43 @@ struct NotificationsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let alerts = app.notifications?.alerts, !alerts.isEmpty {
-                    Section {
-                        ForEach(alerts, id: \.self) { alert in
-                            Label {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(alert.title).font(.subheadline.weight(.semibold))
-                                    Text(alert.body).font(.footnote).foregroundStyle(.secondary)
+                Group {
+                    if let alerts = app.notifications?.alerts, !alerts.isEmpty {
+                        Section {
+                            ForEach(alerts, id: \.self) { alert in
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(alert.title).font(.subheadline.weight(.semibold))
+                                        Text(alert.body).font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                                 }
-                            } icon: {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                             }
                         }
                     }
-                }
 
-                Section {
-                    if let items = app.notifications?.items {
-                        if items.isEmpty {
-                            Text("Nema obaveštenja. Ovde stižu novi odgovori, neisporučeni mejlovi i prekinuti nalozi.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                    Section {
+                        if let items = app.notifications?.items {
+                            if items.isEmpty {
+                                Text("Nema obaveštenja. Ovde stižu novi odgovori, neisporučeni mejlovi i prekinuti nalozi.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ForEach(items) { item in
+                                Button { select(item) } label: { row(item) }.buttonStyle(.plain)
+                            }
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity)
                         }
-                        ForEach(items) { item in
-                            Button { select(item) } label: { row(item) }.buttonStyle(.plain)
-                        }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity)
                     }
-                }
 
-                phone
+                    phone
+                }
+                .listRowBackground(Color.muted.opacity(0.7))
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.page)
             .navigationTitle("Obaveštenja")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

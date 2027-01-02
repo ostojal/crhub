@@ -28,7 +28,7 @@ struct CompaniesView: View {
             case .duplicates: DuplicatesView()
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             // Spajanje menja podatke kontakata, pa ga vidi samo administrator
             Picker("Prikaz", selection: $mode) {
                 ForEach(Mode.allCases.filter { $0 != .duplicates || app.isAdmin }) { Text($0.label).tag($0) }

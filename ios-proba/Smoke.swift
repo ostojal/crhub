@@ -12,13 +12,15 @@ class Base: XCTestCase {
         app.launchEnvironment["CRHUB_SESSION"] = try! String(contentsOfFile: "/tmp/session.txt", encoding: .utf8)
         app.launch()
         let allow = board.buttons["Allow"]
-        if allow.waitForExistence(timeout: 4) { allow.tap() }
         _ = app.tabBars.firstMatch.waitForExistence(timeout: 20)
+        if allow.waitForExistence(timeout: 15) { allow.tap() }
         sleep(2)
     }
 
     func shot(_ name: String) {
         n += 1
+        let t = Date(); while app.activityIndicators.firstMatch.exists, Date().timeIntervalSince(t) < 20 { usleep(300_000) }
+        if Date().timeIntervalSince(t) > 1.5 { note("cekanje \(name): \(Int(Date().timeIntervalSince(t)))s") }
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .medium)
         a.name = String(format: "%@%02d-%@", prefix, n, name); a.lifetime = .keepAlways; add(a)
         if app.state == .notRunning { note("PAD posle \(name)"); app.launch(); sleep(3) }
@@ -51,9 +53,9 @@ final class A: Base {
         if tap("Obaveštenja") { shot("obavestenja"); down("obavestenja-dole"); close() }
         if tap("Projekat:") { shot("projekti-meni"); app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.9)).tap(); sleep(1) }
         tab("Kontakti"); sleep(1); shot("kontakti"); 
-        if text("Milica Jovanović") { sleep(1); shot("kontakt"); down("kontakt-dole"); app.swipeUp(); down("kontakt-dno"); back() }
-        if tap("Izaberi više") { for i in 2..<5 { let c = app.cells.element(boundBy: i); if c.exists { c.tap() } }; sleep(1); shot("izbor"); if tap("Evidentiraj") { shot("evidentiraj"); close() }; tap("Gotovo") }
-        if tap("Novi kontakt", wait: 2) || (tap("Radnje") && tap("Novi kontakt")) { shot("novi-kontakt"); close() } else { shot("kontakti-radnje"); note(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label).description) }
+        if text("Maja Radić") { sleep(1); shot("kontakt"); if tap("Mejl", in: app.scrollViews.buttons) { web("pisanje", "a"); shot("pisanje"); let w = app.webViews.firstMatch; if w.exists { w.tap(); type("Proba "); shot("pisanje-tastatura") }; close() }; down("kontakt-dole"); app.swipeUp(); down("kontakt-dno"); back() }
+        if tap("Još") && tap("Izaberi više") { for i in 2..<5 { let c = app.cells.element(boundBy: i); if c.exists { c.tap() } }; sleep(1); shot("izbor"); if tap("Evidentiraj") { shot("evidentiraj"); close() }; tap("Gotovo") }
+        if tap("Još") && tap("Novi kontakt") { shot("novi-kontakt"); close() } else { shot("kontakti-radnje"); note(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label).description) }
         tab("Mejlovi"); sleep(1); shot("mejlovi"); down("mejlovi-dole")
         app.swipeDown(); app.swipeDown(); sleep(1)
         if tap("Pošalji follow up") { web("pisanje", "a"); shot("pisanje"); down("pisanje-dole"); let w = app.webViews.firstMatch; if w.exists { w.tap(); sleep(1); type("Proba "); shot("pisanje-tastatura") }; close() }

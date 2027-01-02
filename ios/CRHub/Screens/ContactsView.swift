@@ -238,7 +238,10 @@ struct ContactRow: View {
                         BlockedBadge(reason: contact.emailBlocked)
                     }
                     if showsAssignee, let assignee = contact.assigneeName {
-                        Label(assignee, systemImage: "person.crop.circle.badge.checkmark")
+                        HStack(spacing: 4) {
+                            Image(systemName: "person.crop.circle.badge.checkmark").accessibilityHidden(true)
+                            Text(assignee)
+                        }
                             .font(.caption)
                             .foregroundStyle(Color.mutedText)
                     }

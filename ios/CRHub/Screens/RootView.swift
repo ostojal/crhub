@@ -19,7 +19,9 @@ struct RootView: View {
             }
         }
         .transition(.opacity)
-        .tint(.accentColor)
+        .tint(Color("AccentColor"))
+        // Datumi i brojevi na srpskom i kad je telefon na drugom jeziku
+        .environment(\.locale, Locale(identifier: "sr_Latn_RS"))
         .task {
             app.applyTheme()
             await app.start()

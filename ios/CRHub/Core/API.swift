@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Greška sa porukom koja može da se prikaže.
 struct Failure: LocalizedError {
@@ -88,6 +89,10 @@ enum API {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(AppConfig.userAgent, forHTTPHeaderField: "User-Agent")
 
+        let t0 = Date.now, what = request.url!.path() // PROBA
+        let log = Logger(subsystem: "com.ostojal.crhub", category: "proba") // PROBA
+        log.error("PROBA -> \(what, privacy: .public)") // PROBA
+        defer { log.error("PROBA <- \(what, privacy: .public) \(Int(Date.now.timeIntervalSince(t0) * 1000)) ms") } // PROBA
         let data: Data
         let response: URLResponse
         do {

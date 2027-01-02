@@ -4,7 +4,8 @@ export NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 SUPABASE_SERVICE_ROLE_KEY
 T=$1
 node -e 'import("next-auth/jwt").then(async j=>require("fs").writeFileSync("/tmp/session.txt",await j.encode({token:{sub:"g1",email:"test@example.com",name:"Test Korisnik"},secret:process.env.AUTH_SECRET,salt:"authjs.session-token"})))'
 PGBIN=$(ls -d /opt/homebrew/opt/postgresql@*/bin | tail -1) POSTGREST=$PWD/pgr/postgrest PGWORK=/tmp/crhub-pg bash ios-proba/up.sh $PWD > db.log 2>&1 || cat db.log
-npx next start > web.log 2>&1 &
+npx next start -p 3001 > web.log 2>&1 &
+node -e 'const h=require("http");h.createServer((q,s)=>{const t=Date.now();const r=h.request({host:"127.0.0.1",port:3001,path:q.url,method:q.method,headers:q.headers},r=>{s.writeHead(r.statusCode,r.headers);r.pipe(s);r.on("end",()=>console.log(new Date().toISOString().slice(11,23),q.method,q.url,r.statusCode,Date.now()-t+"ms"))});r.on("error",e=>{console.log("ERR",q.url,e.code);s.destroy()});q.pipe(r)}).listen(3000)' > proxy.log 2>&1 &
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print([x["udid"] for r in sorted(d) if "iOS-26" in r for x in d[r] if x["name"] in ("iPhone 17","iPhone 17 Pro")][-1])')
 xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID build/Build/Products/Debug-iphonesimulator/CRHub.app
@@ -27,3 +28,6 @@ P
 grep -iE "error|⨯" web.log | sort | uniq -c | head -20
 for f in ~/Library/Logs/DiagnosticReports/CRHub*; do [ -f "$f" ] && head -c 5000 "$f"; done
 xcrun simctl spawn $UDID log show --last 12m --predicate 'process == "CRHub" AND (messageType == fault OR messageType == error) AND (subsystem BEGINSWITH "com.apple.runtime" OR subsystem BEGINSWITH "com.apple.SwiftUI" OR eventMessage CONTAINS "ecod")' --style compact 2>/dev/null | cut -c1-260 | sort -k5 | uniq -f4 | tail -25
+
+echo "== server"; cat proxy.log | tail -150
+echo "== aplikacija"; xcrun simctl spawn $UDID log show --last 12m --predicate 'eventMessage BEGINSWITH "PROBA"' --style compact 2>/dev/null | cut -c12-23,80-240 | tail -150

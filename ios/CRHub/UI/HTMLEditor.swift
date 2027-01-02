@@ -132,72 +132,73 @@ struct HTMLEditor: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 2) {
-                    if !placeholders.isEmpty {
-                        Menu {
-                            ForEach(placeholders) { field in
-                                Button {
-                                    model.insert(field: field.key)
-                                } label: {
-                                    Text(field.label)
-                                    Text("{{\(field.key)}}" + (field.example.map { " · \($0)" } ?? ""))
+            HStack(spacing: 0) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 2) {
+                        if !placeholders.isEmpty {
+                            Menu {
+                                ForEach(placeholders) { field in
+                                    Button {
+                                        model.insert(field: field.key)
+                                    } label: {
+                                        Text(field.label)
+                                        Text("{{\(field.key)}}" + (field.example.map { " · \($0)" } ?? ""))
+                                    }
                                 }
+                            } label: {
+                                Image(systemName: "curlybraces").frame(width: 40, height: 40)
+                            }
+                            .accessibilityLabel("Ubaci polje")
+                        }
+                        format("bold", "bold", "Podebljano")
+                        format("italic", "italic", "Kurziv")
+                        format("underline", "underline", "Podvučeno")
+                        format("insertUnorderedList", "list.bullet", "Lista")
+                        format("insertOrderedList", "list.number", "Numerisana lista")
+                        Menu {
+                            ForEach(Self.sizes, id: \.0) { value, label in
+                                Button(label) { model.run("fontSize", value) }
                             }
                         } label: {
-                            Image(systemName: "curlybraces").frame(width: 40, height: 40)
+                            Image(systemName: "textformat.size").frame(width: 40, height: 40)
                         }
-                        .accessibilityLabel("Ubaci polje")
-                    }
-                    format("bold", "bold", "Podebljano")
-                    format("italic", "italic", "Kurziv")
-                    format("underline", "underline", "Podvučeno")
-                    format("insertUnorderedList", "list.bullet", "Lista")
-                    format("insertOrderedList", "list.number", "Numerisana lista")
-                    Menu {
-                        ForEach(Self.sizes, id: \.0) { value, label in
-                            Button(label) { model.run("fontSize", value) }
+                        .accessibilityLabel("Veličina slova")
+                        Menu {
+                            Button("Podrazumevana boja") { model.run("resetColor") }
+                            ForEach(Self.colors, id: \.0) { value, label in
+                                Button(label) { model.run("foreColor", value) }
+                            }
+                        } label: {
+                            Image(systemName: "paintpalette").frame(width: 40, height: 40)
                         }
-                    } label: {
-                        Image(systemName: "textformat.size").frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Veličina slova")
-                    Menu {
-                        Button("Podrazumevana boja") { model.run("resetColor") }
-                        ForEach(Self.colors, id: \.0) { value, label in
-                            Button(label) { model.run("foreColor", value) }
+                        .accessibilityLabel("Boja slova")
+                        Button { isLinking = true } label: {
+                            Image(systemName: "link").frame(width: 40, height: 40)
                         }
-                    } label: {
-                        Image(systemName: "paintpalette").frame(width: 40, height: 40)
+                        .accessibilityLabel("Link")
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            Image(systemName: "photo").frame(width: 40, height: 40)
+                        }
+                        .accessibilityLabel("Slika")
+                        Button { model.run("removeFormat") } label: {
+                            Image(systemName: "eraser").frame(width: 40, height: 40)
+                        }
+                        .accessibilityLabel("Ukloni formatiranje")
+                        Button { model.run("undo") } label: {
+                            Image(systemName: "arrow.uturn.backward").frame(width: 40, height: 40)
+                        }
+                        .accessibilityLabel("Opozovi")
                     }
-                    .accessibilityLabel("Boja slova")
-                    Button { isLinking = true } label: {
-                        Image(systemName: "link").frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Link")
-                    PhotosPicker(selection: $photo, matching: .images) {
-                        Image(systemName: "photo").frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Slika")
-                    Button { model.run("removeFormat") } label: {
-                        Image(systemName: "eraser").frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Ukloni formatiranje")
-                    Button { model.run("undo") } label: {
-                        Image(systemName: "arrow.uturn.backward").frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Opozovi")
+                    .padding(.horizontal, 8)
                 }
-                .padding(.horizontal, 8)
-            }
-            .scrollIndicators(.hidden)
-            .safeAreaInset(edge: .trailing, spacing: 0) {
+                .scrollIndicators(.hidden)
                 Button { model.blur() } label: {
                     Image(systemName: "keyboard.chevron.compact.down").frame(width: 48, height: 44)
                 }
                 .accessibilityLabel("Sakrij tastaturu")
             }
             .tint(.primary)
+            .clipShape(.capsule)
             .glassEffect(.regular.interactive(), in: .capsule)
             .padding(.horizontal, 10)
         }

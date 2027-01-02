@@ -373,7 +373,7 @@ final class AppModel {
             scene.windows.forEach {
                 $0.overrideUserInterfaceStyle = theme.style
                 // Meniji i donja traka ne nasleđuju boju iz SwiftUI-ja
-                $0.tintColor = UIColor(Color.accentColor)
+                $0.tintColor = UIColor(named: "AccentColor")
             }
         }
     }
