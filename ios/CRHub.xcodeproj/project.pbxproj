@@ -11,8 +11,16 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		C00000000000000000000002 /* CRHub */ = {isa = PBXFileSystemSynchronizedRootGroup; path = CRHub; sourceTree = "<group>"; };
-		C00000000000000000000003 /* Config */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Config; sourceTree = "<group>"; };
+		C00000000000000000000002 /* CRHub */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CRHub;
+			sourceTree = "<group>";
+		};
+		C00000000000000000000003 /* Config */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Config;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -168,6 +176,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/CRHub.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YNDY6SKSRU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -190,6 +199,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/CRHub.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YNDY6SKSRU;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

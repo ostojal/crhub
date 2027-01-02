@@ -39,7 +39,7 @@ Pokreni `db/2027-01-2-iphone.sql` u Supabase SQL editoru.
 2. Klikni na projekat **CRHub** → **Signing & Capabilities** → izaberi svoj
    **Team**. Ako Xcode javi da je Bundle Identifier zauzet, promeni ga i istu
    vrednost upiši u `APNS_BUNDLE_ID`.
-3. Ako sajt nije na `https://crhub-omega.vercel.app`, upiši svoju adresu u
+3. Ako sajt nije na `https://cr.fondigital.org`, upiši svoju adresu u
    `ios/Config/Info.plist` (`CRHubURL`). Mora da bude ista kao `APP_URL`.
 4. Poveži telefon kablom, izaberi ga gore u Xcode-u i pritisni **Run** (⌘R).
    Prvi put telefon traži da uključiš Settings → Privacy & Security →

@@ -4,7 +4,7 @@
 <dict>
 	<!-- Adresa aplikacije na Vercelu, bez kose crte na kraju -->
 	<key>CRHubURL</key>
-	<string>https://crhub-omega.vercel.app</string>
+	<string>https://cr.fondigital.org</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>sr-Latn</string>
 	<key>CFBundleDisplayName</key>
