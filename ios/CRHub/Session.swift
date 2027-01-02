@@ -90,7 +90,8 @@ final class Session: NSObject {
 
 extension Session: ASWebAuthenticationPresentationContextProviding {
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        SceneDelegate.current?.window ?? ASPresentationAnchor()
+        // Prijava se pokreće dodirom, pa prozor uvek postoji
+        SceneDelegate.current!.window!
     }
 }
 

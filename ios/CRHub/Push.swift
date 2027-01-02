@@ -146,7 +146,7 @@ final class Push: NSObject, ObservableObject {
 
 // Namerno bez async varijanti: one završetak javljaju sa pozadinske niti, na
 // šta UIKit gasi aplikaciju
-extension Push: UNUserNotificationCenterDelegate {
+extension Push: @preconcurrency UNUserNotificationCenterDelegate {
     // Obaveštenje se prikazuje i dok je aplikacija otvorena
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,

@@ -150,8 +150,14 @@
   }
   /* Aplikacija za iPhone: dodir se ponaša kao u izvornim ekranima */
   :root[data-ios-app] {
+    /* Zaobljenije, uz staklene trake oko sadržaja */
+    --radius: 0.7rem;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
+  }
+  /* Osvežava se povlačenjem nadole, pa dugme samo zauzima mesto */
+  :root[data-ios-app] [data-page-refresh] {
+    display: none;
   }
   :root[data-ios-app] :is(a, button, [role="button"], label) {
     -webkit-touch-callout: none;

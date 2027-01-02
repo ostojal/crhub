@@ -121,6 +121,7 @@ export function RefreshButton({
 
   return (
     <div
+      data-page-refresh
       data-auto-refresh={auto || undefined}
       className={cn("flex shrink-0 items-center gap-2", className)}
     >
