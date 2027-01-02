@@ -9,7 +9,7 @@ node -e 'const h=require("http");h.createServer((q,s)=>{const t=Date.now();const
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print([x["udid"] for r in sorted(d) if "iOS-26" in r for x in d[r] if x["name"] in ("iPhone 17","iPhone 17 Pro")][-1])')
 xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID build/Build/Products/Debug-iphonesimulator/CRHub.app
-(while [ ! -f /tmp/push1 ]; do sleep 1; done; sleep 1; echo '{"aps":{"alert":{"title":"Odgovor: Ana Nikolić","body":"Hvala na pozivu, rado bismo čuli više detalja o saradnji."},"sound":"default","badge":3,"category":"INBOX","thread-id":"ana"},"url":"/inbox?m=3","inboxId":3}' > /tmp/p.json; xcrun simctl push $UDID com.ostojal.crhub /tmp/p.json > push.log 2>&1) &
+(while [ ! -f /tmp/push1 ]; do sleep 1; done; sleep 1; echo '{"aps":{"alert":{"title":"Odgovor: Ana Nikolić","body":"Hvala na pozivu, rado bismo čuli više detalja o saradnji."},"sound":"default","badge":3,"category":"INBOX","thread-id":"ana"},"url":"/inbox?m=3","inboxId":3}' > /tmp/p.json; xcrun simctl push $UDID com.ostojal.crhub /tmp/p.json > push.log 2>&1; mkdir -p out; for i in 1 2 3 4 5 6; do xcrun simctl io $UDID screenshot --type=jpeg out/A9$i-baner.jpg >/dev/null 2>&1; sips -Z 1100 out/A9$i-baner.jpg > /dev/null; done) &
 xcodebuild test -project ios-proba/Smoke.xcodeproj -scheme Smoke -only-testing:Smoke/$T -destination "id=$UDID" -derivedDataPath build2 -resultBundlePath smoke.xcresult > test.log 2>&1
 grep -E "SMOKE|error:|passed|failed" test.log | head -80
 xcrun xcresulttool export attachments --path smoke.xcresult --output-path shots > /dev/null
@@ -24,6 +24,10 @@ for t in json.load(open("shots/manifest.json")):
         subprocess.run(["sips","-s","format","jpeg","-s","formatOptions","60","-Z","1100","shots/"+a["exportedFileName"],"--out",f],stdout=subprocess.DEVNULL)
         b=base64.b64encode(open(f,"rb").read()).decode()
         for i in range(0,len(b),4000): print("IMG",n,i//4000,b[i:i+4000])
+import glob
+for f in sorted(glob.glob("out/A9*.jpg")):
+    b=base64.b64encode(open(f,"rb").read()).decode()
+    for i in range(0,len(b),4000): print("IMG",f[4:-4],i//4000,b[i:i+4000])
 P
 grep -iE "error|⨯" web.log | sort | uniq -c | head -20
 for f in ~/Library/Logs/DiagnosticReports/CRHub*; do [ -f "$f" ] && head -c 5000 "$f"; done
@@ -32,3 +36,7 @@ xcrun simctl spawn $UDID log show --last 12m --predicate 'process == "CRHub" AND
 cat push.log
 echo "== server"; cat proxy.log | tail -150
 echo "== aplikacija"; xcrun simctl spawn $UDID log show --last 12m --predicate 'eventMessage BEGINSWITH "PROBA"' --style compact 2>/dev/null | cut -c12-23,80-240 | tail -150
+
+echo "== gasenje"; sleep 15; ls -la ~/Library/Logs/DiagnosticReports | tail -8
+for f in ~/Library/Logs/DiagnosticReports/*CRHub*; do [ -f "$f" ] && head -c 9000 "$f"; done
+xcrun simctl spawn $UDID log show --last 10m --style compact --predicate '(process == "runningboardd" OR process == "SpringBoard" OR process == "CRHub") AND eventMessage CONTAINS[c] "crhub" AND (eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "exited" OR eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "authoriz" OR eventMessage CONTAINS[c] "notification request")' 2>/dev/null | cut -c1-330 | tail -50

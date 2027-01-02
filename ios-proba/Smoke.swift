@@ -48,12 +48,17 @@ class Base: XCTestCase {
 final class A: Base {
     override var prefix: String { "A" }
     func test() {
-        shot("inbox"); if tap("Obaveštenja") { for _ in 0..<4 { app.swipeUp() }; shot("telefon"); close() }
-        tab("Mejlovi"); sleep(1); shot("mejlovi"); if text("Vuk Tomić") { shot("mejl"); close() }
-        XCUIDevice.shared.press(.home); sleep(1); try? "1".write(toFile: "/tmp/push1", atomically: true, encoding: .utf8)
-        sleep(4); shot("push")
-        let banner = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ana Nikoli'")).firstMatch
-        if banner.waitForExistence(timeout: 15) { banner.tap(); sleep(5); shot("otvoreno-iz-obavestenja") } else { note("nema obavestenja"); note(FileManager.default.fileExists(atPath: "/tmp/push1").description) }
+        shot("inbox")
+        tab("Mejlovi"); sleep(1); if text("Vuk Tomić") { web("mejl", "pozivamo"); shot("mejl"); close() }
+        XCUIDevice.shared.press(.home)
+        for i in 0..<5 { sleep(2); note("stanje \(i*2+2)s: \(app.state.rawValue)") }
+        try? "1".write(toFile: "/tmp/push1", atomically: true, encoding: .utf8)
+        sleep(25); note("stanje posle obavestenja: \(app.state.rawValue)")
+        // Dodir na obaveštenje u centru za obaveštenja
+        board.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.005)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.8))); sleep(2)
+        let s1 = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .medium); s1.name = "A80-centar"; s1.lifetime = .keepAlways; add(s1)
+        let b = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ana Nikoli'")).firstMatch
+        if b.waitForExistence(timeout: 15) { b.tap(); sleep(10); shot("otvoreno") } else { note("nema u centru"); print(board.debugDescription.prefix(3000)) }
     }
 }
 

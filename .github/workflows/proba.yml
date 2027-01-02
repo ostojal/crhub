@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   proba:
-    strategy: { fail-fast: false, matrix: { deo: [A, B] } }
+    strategy: { fail-fast: false, matrix: { deo: [A] } }
     runs-on: macos-26
     timeout-minutes: 25
     steps:
