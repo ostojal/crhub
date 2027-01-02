@@ -198,7 +198,7 @@ private struct AttachmentForm: View {
             let isScoped = file.startAccessingSecurityScopedResource()
             defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= Self.limit else { throw API.Failure(message: "Fajl je prevelik (najviše 10 MB).") }
+            guard size <= Self.limit else { throw Failure(message: "Fajl je prevelik (najviše 10 MB).") }
             let data = try Data(contentsOf: file)
             let type = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             let target = try await API.call(Upload.self, "createAttachmentUpload", file.lastPathComponent, data.count)
@@ -218,7 +218,7 @@ private struct AttachmentForm: View {
             request.setValue("false", forHTTPHeaderField: "x-upsert")
             let (_, response) = try await URLSession.shared.upload(for: request, from: body)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            guard (200..<300).contains(status) else { throw API.Failure(message: "Otpremanje nije uspelo (HTTP \(status)).") }
+            guard (200..<300).contains(status) else { throw Failure(message: "Otpremanje nije uspelo (HTTP \(status)).") }
 
             return await AppModel.shared.run("saveAttachmentTemplate", [
                 "name": name.trimmed.filled ?? file.lastPathComponent, "storagePath": target.storagePath, "mimeType": type,
