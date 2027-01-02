@@ -22,7 +22,9 @@ struct TabBarSettings: View {
                 Text("Najviše \(AppModel.barLimit) strane. Prevuci ih za ručicu desno da promeniš redosled. Meni sa pretragom je uvek tu.")
             }
             Section {
-                ForEach(Page.all(for: app.role).filter { !bar.contains($0) }) { page in
+                // Drugačiji ključ nego gore: inače red koji pređe na traku ostane
+                // bez ručice za prevlačenje
+                ForEach(Page.all(for: app.role).filter { !bar.contains($0) }, id: \.title) { page in
                     row(page, symbol: "plus.circle.fill", color: .green, label: "Dodaj \(page.title)") {
                         app.bar.append(page)
                     }

@@ -54,7 +54,7 @@ struct CampaignSequence: View {
             }
         }
         .live(screen)
-        .task { await openTemplate() }
+        .onAppear(perform: openTemplate)
         .fullScreenCover(item: $opening) { opening in
             if let data = screen.value {
                 SequenceEditor(data: data, step: opening.step, template: opening.template) { await screen.load() }
@@ -66,13 +66,19 @@ struct CampaignSequence: View {
     }
 
     /// Stiglo se sa strane Mejl šabloni: niz se otvara sa šablonom
-    private func openTemplate() async {
+    private func openTemplate() {
         guard let id = template else { return }
         template = nil
-        // Niz iz keša je možda star, a čuvanje bi pregazilo novije izmene
-        await screen.load()
-        guard screen.error == nil, screen.value != nil else { return }
-        if let template = await CampaignTemplate.load(id) { opening = Opening(step: nil, template: template) }
+        Task {
+            // Dok se prozor sa spiskom kampanja zatvara, drugi ne može da se otvori
+            async let pause: Void? = try? Task.sleep(for: .milliseconds(700))
+            // Niz iz keša je možda star, a čuvanje bi pregazilo novije izmene.
+            // Ponavlja se jer novije učitavanje istog ekrana poništi ovo.
+            while screen.loadedAt == nil, screen.error == nil { await screen.load() }
+            guard screen.error == nil, let template = await CampaignTemplate.load(id) else { return }
+            _ = await pause
+            opening = Opening(step: nil, template: template)
+        }
     }
 
     private func card(_ index: Int, _ step: SequenceData.Step, _ sequence: SequenceData.Sequence) -> some View {

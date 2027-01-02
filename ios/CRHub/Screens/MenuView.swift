@@ -73,8 +73,7 @@ struct MenuView: View {
         if !pages.isEmpty {
             Section(title) {
                 ForEach(pages) { page in
-                    NavigationLink(value: Route.page(page)) { PageRow(page: page) }
-                        .badge(page == .inbox ? app.inboxUnread : 0)
+                    NavigationLink(value: Route.page(page)) { PageRow(page: page, showsUnread: true) }
                 }
             }
             .listRowBackground(Color.card.background(Color.muted.opacity(0.5)))
@@ -149,11 +148,16 @@ struct MenuView: View {
 
 struct PageRow: View {
     let page: Page
+    var showsUnread = false
 
     var body: some View {
         HStack(spacing: 12) {
             SymbolTile(symbol: page.symbol, tint: page.tint, size: 32)
             Text(page.title)
+            if page == .inbox, showsUnread, AppModel.shared.inboxUnread > 0 {
+                Spacer()
+                Text("\(AppModel.shared.inboxUnread)").monospacedDigit().foregroundStyle(Color.mutedText)
+            }
         }
     }
 }

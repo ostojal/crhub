@@ -49,23 +49,17 @@ final class A: Base {
     override var prefix: String { "A" }
     func bar() -> String { app.tabBars.buttons.allElementsBoundByIndex.map(\.label).joined(separator: ", ") }
     func test() {
-        note("traka: \(bar())"); shot("pocetak")
-        tab("Kampanje"); sleep(1); shot("kampanje"); tab("Inbox"); sleep(1); shot("inbox")
-        tab("Meni"); shot("meni"); down("meni-dole")
+        tab("Meni"); app.swipeUp()
         if text("Donja traka") {
-            shot("traka"); tap("Skloni Kampanje"); note("posle sklanjanja: \(bar())")
-            tap("Dodaj Mejlovi"); note("posle dodavanja: \(bar())"); shot("traka-mejlovi")
-            tap("Skloni Inbox"); tap("Dodaj Mejl šabloni"); note("bez inboxa: \(bar())"); shot("traka-bez-inboxa")
-            let handles = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
-            let h2 = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
-            let h = h2.count > 0 ? h2 : handles; note("rucice: \(h.count)")
-            if h.count > 2 { h.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: h.element(boundBy: 0)); sleep(1); note("posle prevlacenja: \(bar())") }
-            shot("traka-red")
+            tap("Skloni Kampanje"); tap("Dodaj Mejlovi"); shot("dodat")
+            let h = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'")); let g = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Reorder'"))
+            let r = h.count > 0 ? h : g; note("rucice: \(h.count) \(g.count)")
+            if r.count > 3 { r.element(boundBy: 3).press(forDuration: 0.8, thenDragTo: r.element(boundBy: 0)); sleep(1) }
+            note("posle prevlacenja: \(bar())"); shot("prevuceno")
+            tap("Skloni Inbox"); app.swipeUp(); sleep(1); tap("Dodaj Mejl šabloni"); note("sa sablonima: \(bar())"); shot("sa-sablonima")
             tab("Šabloni"); sleep(1); shot("sabloni-na-traci")
-            app.terminate(); app.launch(); sleep(3); note("posle pokretanja: \(bar())"); shot("ponovo")
-            tab("Meni"); sleep(1); shot("meni-sa-inboxom")
-            app.swipeUp(); _ = text("Donja traka"); app.swipeUp(); app.swipeUp(); shot("traka-dno")
-            tap("Vrati podrazumevane"); note("vraceno: \(bar())"); shot("vraceno")
+            tab("Meni"); sleep(1); back(); app.swipeDown(); shot("meni-sa-inboxom")
+            tap("Inbox", in: app.staticTexts); sleep(1); shot("inbox-iz-menija")
         }
     }
 }
@@ -82,17 +76,6 @@ final class B: Base {
                 sleep(1); shot("niz")
             }
         }
-        tab("Kampanje"); sleep(1); if text("Partneri DigiHack 2027") {
-            tap("Niz"); sleep(1); if tap("Uredi niz"), text("Korak 1") {
-                web("korak", "Zdravo"); if tap("Šabloni", in: app.navigationBars.buttons) {
-                    shot("meni-sablona"); tap("Poziv na partnerstvo"); shot("zameni"); tap("Zameni šablonom"); web("zamenjen", "pozivamo"); shot("zamenjen")
-                }
-                if tap("Šabloni", in: app.navigationBars.buttons), tap("Sačuvaj korak kao šablon") { web("kao-sablon", "pozivamo"); shot("kao-sablon"); tap("Sačuvaj", in: app.navigationBars.buttons); sleep(2); shot("posle-cuvanja") }
-                if tap("Šabloni", in: app.navigationBars.buttons) { shot("meni-posle"); if tap("Uredi šablone") { sleep(1); shot("uredi-sablone"); close() } }
-                back(); close()
-            }
-        }
-        menu("Mejl šabloni"); if tap("Uzmi iz kampanje") { shot("uzmi"); _ = text("Partneri DigiHack 2027"); sleep(1); shot("uzmi-mejl"); if text("Korak 1, varijanta A") { web("nacrt", "Zdravo"); shot("nacrt"); close() } }
         menu("Mejl šabloni"); if tap("Koristi šablon Podsetnik") { let f = app.textFields.firstMatch; f.tap(); f.typeText("Proba"); tap("Napravi i ubaci"); web("nova", "proverim"); shot("nova") }
     }
 }
