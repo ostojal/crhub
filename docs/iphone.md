@@ -58,6 +58,12 @@ obaveštenje** pokazuje da li sve radi; ako ne radi, tu piše i zašto.
 Ako si na istom telefonu imao CR HUB dodat iz Safarija, obriši tu ikonicu, inače
 svako obaveštenje stiže dvaput.
 
+## Donja traka
+
+Podrazumevano su na njoj Kontakti, Kampanje, Inbox i Zadaci. Menja se u
+**Meni → Donja traka**: do četiri strane, bilo kojim redom. Ono što nije na
+traci stoji u Meniju. Izbor se pamti na telefonu.
+
 ## Obaveštenja
 
 Stižu za svaki odgovor na mejl, i kad je aplikacija zatvorena. Dugim pritiskom
