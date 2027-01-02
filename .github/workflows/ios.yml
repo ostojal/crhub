@@ -2,7 +2,7 @@ name: iPhone aplikacija
 
 on:
   push:
-    paths: ["ios/**", "ios-smoke/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
 permissions:

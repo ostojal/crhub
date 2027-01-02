@@ -10,12 +10,23 @@ final class TabsController: UITabBarController {
 
     private var pages: [String: WebViewController] = [:]
     private var stacks: [String: UINavigationController] = [:]
+    private var items: [String: UITab] = [:]
     private var shownLinks: [NavLink] = []
     private var observers: [AnyCancellable] = []
     private let initialPath: String?
 
     private let search = SearchViewController()
-    private lazy var searchStack = UINavigationController(rootViewController: search)
+    private lazy var searchTab: UISearchTab = {
+        let stack = UINavigationController(rootViewController: search)
+        let tab = UISearchTab(
+            title: "Pretraga",
+            image: UIImage(systemName: "magnifyingglass"),
+            identifier: Self.searchId
+        ) { _ in stack }
+        // Prvo se vidi spisak strana; tastatura tek na dodir polja
+        tab.automaticallyActivatesSearch = false
+        return tab
+    }()
 
     init(initialPath: String?) {
         self.initialPath = initialPath
@@ -64,22 +75,18 @@ final class TabsController: UITabBarController {
         let selected = selectedTab?.identifier
         shownLinks = links
 
-        var items: [UITab] = links.map { link in
-            let stack = stack(link.href)
-            return UITab(title: link.label, image: UIImage(systemName: link.symbol), identifier: link.href) { _ in stack }
-        }
-        let searchStack = searchStack
-        let searchTab = UISearchTab(
-            title: "Pretraga",
-            image: UIImage(systemName: "magnifyingglass"),
-            identifier: Self.searchId
-        ) { _ in searchStack }
-        // Prvo se vidi spisak strana; tastatura tek na dodir polja
-        searchTab.automaticallyActivatesSearch = false
-        items.append(searchTab)
-
-        setTabs(items, animated: false)
+        setTabs(links.map(item) + [searchTab], animated: false)
         if let selected { select(selected) }
+    }
+
+    /// Ista strana ne sme da bude u dve stavke (UIKit tada gasi aplikaciju),
+    /// pa se stavka pravi jednom i koristi i kad se traka promeni.
+    private func item(_ link: NavLink) -> UITab {
+        if let item = items[link.href] { return item }
+        let stack = stack(link.href)
+        let item = UITab(title: link.label, image: UIImage(systemName: link.symbol), identifier: link.href) { _ in stack }
+        items[link.href] = item
+        return item
     }
 
     private func stack(_ href: String) -> UINavigationController {

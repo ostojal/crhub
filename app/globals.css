@@ -148,26 +148,29 @@
       padding-bottom: var(--bottom-nav);
     }
   }
-  /* Aplikacija za iPhone: dodir se ponaša kao u izvornim ekranima */
-  :root[data-ios-app] {
-    /* Zaobljenije, uz staklene trake oko sadržaja */
-    --radius: 0.7rem;
-    -webkit-tap-highlight-color: transparent;
-    -webkit-text-size-adjust: 100%;
-  }
-  /* Osvežava se povlačenjem nadole, pa dugme samo zauzima mesto */
-  :root[data-ios-app] [data-page-refresh] {
-    display: none;
-  }
-  :root[data-ios-app] :is(a, button, [role="button"], label) {
-    -webkit-touch-callout: none;
-    touch-action: manipulation;
-  }
   /* Tailwind v4 preflight ostavlja cursor: default na dugmadima */
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+}
+
+/* Aplikacija za iPhone. Van slojeva, jer bi je inače nadjačali i :root i
+   Tailwind klase. */
+:root[data-ios-app] {
+  /* Zaobljenije, uz staklene trake oko sadržaja */
+  --radius: 0.7rem;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+/* Osvežava se povlačenjem nadole, pa dugme samo zauzima mesto */
+:root[data-ios-app] [data-page-refresh] {
+  display: none;
+}
+/* Dodir se ponaša kao u izvornim ekranima */
+:root[data-ios-app] :is(a, button, [role="button"], label) {
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 /* Traka učitavanja na vrhu ekrana (components/progress-bar.tsx). Server ne

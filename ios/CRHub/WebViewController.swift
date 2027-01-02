@@ -18,6 +18,15 @@ final class WebViewController: UIViewController {
     private var observers: [Any] = []
     private var downloads: [WKDownload: URL] = [:]
 
+    /// Ono od čega su dugmad u traci napravljena
+    private struct BarContent: Equatable {
+        let shell: ShellState?
+        let avatar: UIImage?
+    }
+
+    private var bar: BarContent?
+    private weak var bell: UIBarButtonItem?
+
     private let refreshControl = UIRefreshControl()
     private let spinner = UIActivityIndicatorView(style: .large)
 
@@ -85,6 +94,13 @@ final class WebViewController: UIViewController {
             Shell.shared.$avatar.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.updateBar() },
         ]
         start()
+    }
+
+    /// Koliko strane prekrivaju trake. Bez ovoga se pri povratku na prethodnu
+    /// stranu njen vrh sakrije iza gornje trake.
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        webView.obscuredContentInsets = view.safeAreaInsets
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -178,6 +194,15 @@ final class WebViewController: UIViewController {
 
     private func updateBar() {
         let shell = Shell.shared
+        defer {
+            let count = (shell.notifications?.unread ?? 0) + (shell.notifications?.alerts.count ?? 0)
+            bell?.badge = count > 0 ? .count(count) : nil
+        }
+        // Nova dugmad zatvaraju otvoren meni, a brojači stižu i sami od sebe
+        let content = BarContent(shell: shell.state, avatar: shell.avatar)
+        guard content != bar else { return }
+        bar = content
+
         navigationItem.title = shell.state?.projectName ?? "CR HUB"
         navigationItem.style = .navigator
 
@@ -206,8 +231,7 @@ final class WebViewController: UIViewController {
                 self?.showNotifications()
             }
         )
-        let count = (shell.notifications?.unread ?? 0) + (shell.notifications?.alerts.count ?? 0)
-        bell.badge = count > 0 ? .count(count) : nil
+        self.bell = bell
 
         let account = UIBarButtonItem(
             title: "Nalog",
