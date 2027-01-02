@@ -1,5 +1,4 @@
 import UIKit
-import os // PROBA
 import UserNotifications
 
 /// Obaveštenja: dozvola, prijava telefona na serveru, otvaranje poruke i
@@ -59,7 +58,6 @@ final class Push: NSObject {
         if token != nil { return register() }
         Task {
             let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
-            Logger(subsystem: "com.ostojal.crhub", category: "proba").error("PROBA dozvola \(granted)") // PROBA
             guard granted else {
                 status = .denied
                 return
