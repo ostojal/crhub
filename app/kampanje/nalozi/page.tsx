@@ -30,7 +30,7 @@ export default async function AccountsPage() {
         Nalozi su zajednički za sve projekte.
       </p>
 
-      <CampaignsNav active="accounts" />
+      <CampaignsNav active="accounts" role={me.role} />
 
       <div className="space-y-6">
         <Suspense fallback={null}>

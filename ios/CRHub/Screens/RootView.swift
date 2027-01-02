@@ -40,28 +40,17 @@ struct TabsView: View {
 
     var body: some View {
         TabView(selection: $app.tab) {
-            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
-                TabStack(tab: .inbox) { InboxView() }
-            }
-            .badge(app.inboxUnread)
-
-            Tab("Kontakti", systemImage: "person.2", value: AppTab.contacts) {
-                TabStack(tab: .contacts) {
-                    if app.isManager { ContactsView() } else { MyContactsView() }
+            ForEach(app.bar) { page in
+                Tab(page.barTitle, systemImage: page.symbol, value: AppTab.page(page)) {
+                    TabStack(tab: .page(page)) { PageView(page: page) }
                 }
-            }
-
-            Tab("Mejlovi", systemImage: "envelope", value: AppTab.emails) {
-                TabStack(tab: .emails) { EmailsView() }
-            }
-
-            Tab("Zadaci", systemImage: "checklist", value: AppTab.tasks) {
-                TabStack(tab: .tasks) { TasksView() }
+                .badge(page == .inbox ? app.inboxUnread : 0)
             }
 
             Tab("Meni i pretraga", systemImage: "square.grid.2x2", value: AppTab.menu, role: .search) {
                 TabStack(tab: .menu) { MenuView() }
             }
+            .badge(app.bar.contains(.inbox) ? 0 : app.inboxUnread)
         }
         // Pri listanju se traka skupi i ostavi više mesta sadržaju
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -96,7 +85,8 @@ struct RouteView: View {
         switch route {
         case .contact(let id): ContactView(id: id)
         case .company(let name): CompanyView(name: name)
-        case .campaign(let id): CampaignView(id: id)
+        case .campaign(let id, let template): CampaignView(id: id, template: template)
+        case .tabBar: TabBarSettings()
         case .message(let id): MessageView(id: id)
         case .userStats(let id, let name): UserStatsView(userId: id, name: name)
         case .page(let page): PageView(page: page)

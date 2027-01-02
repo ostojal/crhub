@@ -1,5 +1,16 @@
 "use client";
 
+import {
+  PlacementDialog,
+  TemplateMenu,
+  type Placement,
+  type TemplateName,
+} from "@/components/campaigns/sequence-templates";
+import { DiscardDialog } from "@/components/discard-dialog";
+import {
+  TemplateDialog,
+  type TemplateDraft,
+} from "@/components/email/template-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  getTemplateForCampaign,
   saveCampaignSequence,
   sendCampaignTestEmail,
 } from "@/lib/actions/campaigns";
@@ -91,15 +103,22 @@ const DEMO_SAMPLE: Sample = {
   seedId: 1,
 };
 
+const stepDomId = (uid: number) => `korak-${uid}`;
+
 export function SequenceEditor({
   campaignId,
+  campaignName,
   initialSteps,
   customKeys,
   sample,
   accounts,
   textOnly,
+  templates,
+  incoming,
+  canEditTemplates,
 }: {
   campaignId: number;
+  campaignName: string;
   initialSteps: {
     delayDays: number;
     sameThread: boolean;
@@ -115,8 +134,24 @@ export function SequenceEditor({
   }[];
   // Kampanja šalje čist tekst, pa i pregled mora da ga pokaže
   textOnly: boolean;
+  templates: TemplateName[];
+  // Šablon sa kojim se stiglo sa strane Mejl šabloni
+  incoming: { name: string; subject: string; body: string } | null;
+  canEditTemplates: boolean;
 }) {
   const router = useRouter();
+  // U niz u kome još ništa ne piše šablon ide pravo u prvi korak
+  const startsBlank =
+    initialSteps.length === 1 &&
+    initialSteps[0].variants.every((v) => !v.subject && isEmptyHtml(v.body));
+  const [placing, setPlacing] = useState(startsBlank ? null : incoming);
+  const [replacing, setReplacing] = useState<{
+    stepUid: number;
+    variantUid: number;
+    templateId: number;
+  } | null>(null);
+  const [loadingStep, setLoadingStep] = useState<number | null>(null);
+  const [savingAs, setSavingAs] = useState<TemplateDraft | null>(null);
   const [activeVariant, setActiveVariant] = useState<Record<number, number>>(
     {},
   );
@@ -132,7 +167,7 @@ export function SequenceEditor({
   // Redni broj izmene: ako se kuca i dok čuvanje traje, izmene posle klika
   // na "Sačuvaj" ostaju nesačuvane
   const revision = useRef(0);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(startsBlank && !!incoming);
   useUnsavedChanges(dirty);
 
   const [steps, setStepsState] = useState<StepState[]>(() =>
@@ -140,7 +175,10 @@ export function SequenceEditor({
       uid: nextUid(),
       delayDays: step.delayDays,
       sameThread: step.sameThread,
-      variants: step.variants.map((v) => ({ uid: nextUid(), ...v })),
+      variants: (startsBlank && incoming
+        ? [{ subject: incoming.subject, body: incoming.body }]
+        : step.variants
+      ).map((v) => ({ uid: nextUid(), ...v })),
     })),
   );
   const setSteps = (change: (current: StepState[]) => StepState[]) => {
@@ -208,6 +246,69 @@ export function SequenceEditor({
     setActiveVariant((a) => ({ ...a, [step.uid]: 0 }));
   };
 
+  // Šablon iz adrese je iskorišćen; osvežavanje ne sme da ga ponudi opet
+  const forgetIncoming = () => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("sablon")) return;
+    url.searchParams.delete("sablon");
+    window.history.replaceState(null, "", url);
+  };
+
+  const placeTemplate = (placement: Placement) => {
+    if (!placing) return;
+    const variant = {
+      uid: nextUid(),
+      subject: placing.subject,
+      body: placing.body,
+    };
+    setPlacing(null);
+
+    let target: number;
+    if (placement.kind === "new") {
+      target = nextUid();
+      setSteps((current) => [
+        ...current,
+        { uid: target, delayDays: 3, sameThread: true, variants: [variant] },
+      ]);
+    } else {
+      const step = steps[placement.step];
+      target = step.uid;
+      const kept = placement.kind === "variant" ? step.variants : [];
+      update(step.uid, { variants: [...kept, variant] });
+      setActiveVariant((a) => ({ ...a, [step.uid]: kept.length }));
+    }
+    // Ubačeni tekst je možda na dnu dugačke strane
+    requestAnimationFrame(() =>
+      document
+        .getElementById(stepDomId(target))
+        ?.scrollIntoView({ block: "start" }),
+    );
+  };
+
+  const insertTemplate = async ({
+    stepUid,
+    variantUid,
+    templateId,
+  }: NonNullable<typeof replacing>) => {
+    setReplacing(null);
+    setLoadingStep(stepUid);
+    const result = await getTemplateForCampaign(templateId).catch(() => ({
+      ok: false as const,
+      error: "Greška pri učitavanju šablona.",
+    }));
+    setLoadingStep(null);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    // Nov ključ, jer editor tekst čita samo kad se napravi
+    updateVariant(stepUid, variantUid, {
+      uid: nextUid(),
+      subject: result.template.subject,
+      body: result.template.body,
+    });
+  };
+
   const handleSave = () => {
     const saving = revision.current;
     startTransition(async () => {
@@ -225,6 +326,7 @@ export function SequenceEditor({
       if (result.ok) {
         toast.success(result.message);
         if (revision.current === saving) setDirty(false);
+        forgetIncoming();
         router.refresh();
       } else {
         toast.error(result.error);
@@ -275,7 +377,11 @@ export function SequenceEditor({
         const isFirst = index === 0;
 
         return (
-          <div key={step.uid} className="space-y-2">
+          <div
+            key={step.uid}
+            id={stepDomId(step.uid)}
+            className="scroll-mt-20 space-y-2"
+          >
             {!isFirst && (
               <div className="flex flex-wrap items-center gap-2 ps-2 text-sm text-muted-foreground">
                 <ClockIcon className="size-4" />
@@ -303,6 +409,33 @@ export function SequenceEditor({
                     : `Korak ${index + 1} — follow up`}
                 </CardTitle>
                 <div className="flex flex-wrap items-center gap-1">
+                  <TemplateMenu
+                    templates={templates}
+                    canEdit={canEditTemplates}
+                    canSave={!isEmptyHtml(variant.body)}
+                    isLoading={loadingStep === step.uid}
+                    onPick={(templateId) => {
+                      const choice = {
+                        stepUid: step.uid,
+                        variantUid: variant.uid,
+                        templateId,
+                      };
+                      if (isEmptyHtml(variant.body)) insertTemplate(choice);
+                      else setReplacing(choice);
+                    }}
+                    onSave={() =>
+                      setSavingAs({
+                        name: `${campaignName} — korak ${index + 1}`.slice(
+                          0,
+                          100,
+                        ),
+                        // Odgovor u istoj niti nema svoj naslov
+                        subject:
+                          variant.subject || steps[0].variants[0].subject,
+                        body: variant.body,
+                      })
+                    }
+                  />
                   <Button
                     variant="ghost"
                     size="sm"
@@ -456,6 +589,42 @@ export function SequenceEditor({
           </span>
         )}
       </div>
+
+      <DiscardDialog
+        open={!!replacing}
+        title="Zameniti tekst koraka?"
+        description="Šablon menja naslov i tekst koji su sada u ovom koraku."
+        action="Zameni"
+        onCancel={() => setReplacing(null)}
+        onConfirm={() => replacing && insertTemplate(replacing)}
+      />
+
+      {placing && (
+        <PlacementDialog
+          name={placing.name}
+          steps={steps.map((step, index) => ({
+            title:
+              index > 0 && step.sameThread
+                ? "odgovor u istoj niti"
+                : step.variants[0].subject,
+            variants: step.variants.length,
+          }))}
+          onPick={placeTemplate}
+          onClose={() => {
+            setPlacing(null);
+            forgetIncoming();
+          }}
+        />
+      )}
+
+      {savingAs && (
+        <TemplateDialog
+          template={savingAs}
+          existing={templates}
+          onClose={() => setSavingAs(null)}
+          onSaved={() => router.refresh()}
+        />
+      )}
 
       {preview && steps[preview.step] && (
         <PreviewDialog

@@ -123,6 +123,15 @@ nikad ne šalje. Ovde automatski završavaju odjavljeni i neisporučive adrese.
 Kampanja ne kreće ako neki placeholder ne postoji ni kao polje ni kao CSV
 kolona — da ne ode mejl sa „{{imee}}” u tekstu.
 
+**Mejl šabloni.** Šabloni sa strane **Podešavanja → Mejl šabloni** rade i u
+kampanji. Dugme **Šabloni** u svakom koraku ubacuje šablon, a admin tu može i da
+sačuva korak kao šablon (nov ili preko postojećeg). Obrnuto, na strani Mejl
+šabloni megafon pored šablona otvara izabranu kampanju sa tim šablonom, a **Uzmi
+iz kampanje** pravi šablon od mejla iz kampanje. Tekst se kopira: kasnija izmena
+šablona ne menja kampanje u kojima je već upotrebljen. Rezervne vrednosti,
+nasumične varijacije i polja iz CSV-a rade samo u kampanjama, pa prozor za
+šablon upozori ako ih u tekstu ima.
+
 ### Leadovi
 
 - **Dodaj iz kontakata** — filter po kategoriji, statusu u projektu i

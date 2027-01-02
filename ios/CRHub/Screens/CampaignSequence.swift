@@ -3,16 +3,24 @@ import SwiftUI
 /// Niz mejlova: pregled koraka, a uređuje se u svom prozoru da nedovršen tekst
 /// ne nestane prelaskom na drugi deo kampanje.
 struct CampaignSequence: View {
-    private struct Opening: Identifiable { let step: Int?; var id: Int { step ?? -1 } }
+    private struct Opening: Identifiable {
+        let step: Int?
+        var template: EmailSettings.Template?
+        var id: Int { step ?? -1 }
+    }
 
     let id: Int
+    @Binding var template: Int?
+
+    private let app = AppModel.shared
 
     @State private var screen: Screen<SequenceData>
     @State private var opening: Opening?
     @State private var testing: TestTarget?
 
-    init(id: Int) {
+    init(id: Int, template: Binding<Int?>) {
         self.id = id
+        _template = template
         _screen = State(initialValue: Screen("kampanja", ["id": "\(id)", "tab": "sekvenca"]))
     }
 
@@ -33,6 +41,10 @@ struct CampaignSequence: View {
                         opening = Opening(step: nil)
                     }
                     .buttonStyle(.action(.primary, wide: true))
+                    if app.isAdmin {
+                        Button("Mejl šabloni", systemImage: "doc.text") { app.push(.page(.templates)) }
+                            .buttonStyle(.action(.outline, wide: true))
+                    }
                     Text("Follow up se šalje samo leadovima koji nisu odgovorili. Potpis naloga se dodaje automatski.")
                         .font(.footnote)
                         .foregroundStyle(Color.mutedText)
@@ -42,13 +54,32 @@ struct CampaignSequence: View {
             }
         }
         .live(screen)
+        .onAppear(perform: openTemplate)
         .fullScreenCover(item: $opening) { opening in
-            if let sequence = screen.value?.sequence {
-                SequenceEditor(campaignId: id, sequence: sequence, step: opening.step)
+            if let data = screen.value {
+                SequenceEditor(data: data, step: opening.step, template: opening.template) { await screen.load() }
             }
         }
         .sheet(item: $testing) { target in
             TestMailSheet(campaignId: id, target: target, accounts: screen.value?.sequence.accounts ?? [])
+        }
+    }
+
+    /// Stiglo se sa strane Mejl šabloni: niz se otvara sa šablonom
+    private func openTemplate() {
+        guard let id = template else { return }
+        template = nil
+        Task {
+            // Dok se prozor sa spiskom kampanja zatvara, drugi ne može da se otvori
+            async let pause: Void? = try? Task.sleep(for: .milliseconds(700))
+            // Niz iz keša je možda star, a čuvanje bi pregazilo novije izmene.
+            // Ekran se već učitava, pa se to sačeka umesto da se traži još jednom.
+            while screen.loadedAt == nil, screen.error == nil {
+                if screen.isLoading { try? await Task.sleep(for: .milliseconds(50)) } else { await screen.load() }
+            }
+            guard screen.error == nil, let template = await CampaignTemplate.load(id) else { return }
+            _ = await pause
+            opening = Opening(step: nil, template: template)
         }
     }
 
@@ -76,6 +107,23 @@ struct CampaignSequence: View {
             .buttonStyle(.plain)
             Button("Probni mejl", systemImage: "paperplane") { testing = TestTarget(step: index, variants: step.variants.count) }
                 .buttonStyle(.action(.outline))
+        }
+    }
+}
+
+/// Ceo šablon stiže tek kad se izabere, jer može da nosi slike
+@MainActor
+enum CampaignTemplate {
+    private struct Response: Decodable { let template: EmailSettings.Template }
+
+    static func load(_ id: Int) async -> EmailSettings.Template? {
+        do {
+            return try await API.call(Response.self, "getTemplateForCampaign", id).template
+        } catch is CancellationError {
+            return nil
+        } catch {
+            Toast.show(error.localizedDescription, .error)
+            return nil
         }
     }
 }
@@ -130,6 +178,10 @@ final class SequenceDraft {
             self.subject = subject
             editor = HTMLEditorModel(body)
         }
+
+        convenience init(_ template: EmailSettings.Template) {
+            self.init(subject: template.subject, body: HTMLText.html(template.body))
+        }
     }
 
     var steps: [Step]
@@ -154,6 +206,11 @@ final class SequenceDraft {
         .joined(separator: "\n")
     }
 
+    /// U nizu još ništa ne piše
+    var isBlank: Bool {
+        steps.count == 1 && steps[0].variants.allSatisfy { $0.subject.trimmed.isEmpty && $0.editor.isEmpty }
+    }
+
     var isDirty: Bool { shape != saved || steps.contains { $0.variants.contains { $0.editor.isDirty } } }
 
     var payload: [[String: Any]] {
@@ -169,22 +226,34 @@ final class SequenceDraft {
 // MARK: Uređivanje
 
 private struct SequenceEditor: View {
-    private static let maxSteps = 10
+    static let maxSteps = 10
 
-    let campaignId: Int
-    let sequence: SequenceData.Sequence
+    let data: SequenceData
+    /// Spisak šablona posle izmene
+    let reload: () async -> Void
 
     private let app = AppModel.shared
 
     @State private var draft: SequenceDraft
     @State private var path: [UUID]
     @State private var isDiscarding = false
+    /// Šablon za koji se bira mesto u nizu
+    @State private var placing: EmailSettings.Template?
     @Environment(\.dismiss) private var dismiss
 
-    init(campaignId: Int, sequence: SequenceData.Sequence, step: Int?) {
-        self.campaignId = campaignId
-        self.sequence = sequence
-        let draft = SequenceDraft(sequence)
+    init(data: SequenceData, step: Int?, template: EmailSettings.Template?, reload: @escaping () async -> Void) {
+        self.data = data
+        self.reload = reload
+        let draft = SequenceDraft(data.sequence)
+        var step = step
+        if let template {
+            if draft.isBlank {
+                draft.steps[0].variants = [.init(template)]
+                step = 0
+            } else {
+                _placing = State(initialValue: template)
+            }
+        }
         _draft = State(initialValue: draft)
         _path = State(initialValue: step.flatMap { draft.steps[safe: $0]?.id }.map { [$0] } ?? [])
     }
@@ -229,7 +298,7 @@ private struct SequenceEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { id in
                 if let index = draft.steps.firstIndex(where: { $0.id == id }) {
-                    StepEditor(campaignId: campaignId, draft: draft, step: draft.steps[index], index: index, sequence: sequence, save: save)
+                    StepEditor(data: data, draft: draft, step: draft.steps[index], index: index, save: save, reload: reload)
                 }
             }
             .toolbar {
@@ -237,25 +306,94 @@ private struct SequenceEditor: View {
                     if await save() { dismiss() }
                 }
             }
+            .sheet(item: $placing) { template in
+                PlacementSheet(template: template, draft: draft) { path = [$0] }
+            }
             .confirmationDialog("Odbaciti izmene niza?", isPresented: $isDiscarding, titleVisibility: .visible) {
                 Button("Odbaci", role: .destructive) { dismiss() }
             }
         }
     }
 
-    private func save() async -> Bool { await app.run("saveCampaignSequence", campaignId, draft.payload) }
+    private func save() async -> Bool { await app.run("saveCampaignSequence", data.id, draft.payload) }
+}
+
+/// Gde ide šablon u nizu koji već ima tekst
+private struct PlacementSheet: View {
+    let template: EmailSettings.Template
+    let draft: SequenceDraft
+    /// Otvara korak u koji je šablon ušao
+    let done: (UUID) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            PageForm {
+                Section {
+                    Button("Novi follow up na kraju niza", systemImage: "plus") {
+                        let step = SequenceDraft.Step(delayDays: 3, sameThread: true, variants: [.init(template)])
+                        draft.steps.append(step)
+                        finish(step)
+                    }
+                    .disabled(draft.steps.count >= SequenceEditor.maxSteps)
+                } footer: {
+                    Text("Izmena važi tek kad sačuvaš niz, pa možeš prvo da je pregledaš.")
+                }
+                ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, step in
+                    Section {
+                        Button("Dodaj kao A/B varijantu", systemImage: "square.split.2x1") {
+                            step.variants.append(.init(template))
+                            finish(step)
+                        }
+                        .disabled(step.variants.count >= StepEditor.maxVariants)
+                        // Kod više varijanti ne zna se koju, pa se menja u koraku
+                        if step.variants.count == 1 {
+                            Button("Zameni tekst", systemImage: "arrow.triangle.2.circlepath") {
+                                step.variants = [.init(template)]
+                                finish(step)
+                            }
+                        }
+                    } header: {
+                        Text("Korak \(index + 1) · " + (index > 0 && step.sameThread ? "odgovor u istoj niti" : step.variants.first?.subject.filled ?? "bez naslova"))
+                            .lineLimit(1)
+                            .textCase(nil)
+                    }
+                }
+            }
+            .navigationTitle("Gde ide „\(template.name)”?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { CloseButton() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func finish(_ step: SequenceDraft.Step) {
+        step.selected = step.variants.count - 1
+        dismiss()
+        done(step.id)
+    }
 }
 
 private struct StepEditor: View {
-    private static let maxVariants = 5
+    static let maxVariants = 5
 
-    let campaignId: Int
+    private enum TemplateSheet: Identifiable {
+        case save(EmailSettings.Template), manage
+        var id: Bool { if case .manage = self { true } else { false } }
+    }
+
+    let data: SequenceData
     let draft: SequenceDraft
     @Bindable var step: SequenceDraft.Step
     let index: Int
-    let sequence: SequenceData.Sequence
     let save: () async -> Bool
+    let reload: () async -> Void
 
+    private var sequence: SequenceData.Sequence { data.sequence }
+
+    @State private var templateSheet: TemplateSheet?
+    @State private var replacement: TemplateName?
     @State private var isPreviewing = false
     @State private var isRemovingStep = false
     @State private var isRemovingVariant = false
@@ -304,6 +442,7 @@ private struct StepEditor: View {
                     isPreviewing = true
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) { templates }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Još", systemImage: "ellipsis") {
                     AsyncButton("Sačuvaj niz", systemImage: "checkmark") { _ = await save() }
@@ -320,7 +459,29 @@ private struct StepEditor: View {
             }
         }
         .sheet(isPresented: $isPreviewing) {
-            StepPreview(campaignId: campaignId, steps: draft.payload, step: index, variant: step.selected, textOnly: sequence.textOnly)
+            StepPreview(campaignId: data.id, steps: draft.payload, step: index, variant: step.selected, textOnly: sequence.textOnly)
+        }
+        .sheet(item: $templateSheet) { sheet in
+            switch sheet {
+            case .save(let draft):
+                TemplateEditor(draft: draft, placeholders: sequence.templatePlaceholders, existing: sequence.templates)
+                    .onDisappear { Task { await reload() } }
+            case .manage:
+                NavigationStack {
+                    EmailSettingsView(linksToCampaigns: false)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { CloseButton() }
+                }
+                .onDisappear { Task { await reload() } }
+            }
+        }
+        .confirmationDialog(
+            "Zameniti tekst koraka?",
+            isPresented: Binding { replacement != nil } set: { if !$0 { replacement = nil } }, titleVisibility: .visible, presenting: replacement
+        ) { template in
+            Button("Zameni šablonom „\(template.name)”", role: .destructive) { insert(template.id) }
+        } message: { _ in
+            Text("Šablon menja naslov i tekst koji su sada u ovom koraku.")
         }
         .confirmationDialog("Ukloniti korak \(index + 1)?", isPresented: $isRemovingStep, titleVisibility: .visible) {
             Button("Ukloni", role: .destructive) {
@@ -344,6 +505,50 @@ private struct StepEditor: View {
                 FilterPill(title: "Varijanta \(Variants.letter(position))", isOn: step.selected == position) { step.selected = position }
             }
             if step.variants.count < Self.maxVariants { FilterPill(title: "+ A/B", isOn: false, action: addVariant) }
+        }
+    }
+
+    /// Isti šabloni kao na strani Mejl šabloni; uređuje ih samo admin
+    private var templates: some View {
+        let variant = step.current
+        return Menu("Šabloni", systemImage: "doc.text") {
+            Section("Ubaci u ovaj korak") {
+                if sequence.templates.isEmpty { Button("Još nema šablona") {}.disabled(true) }
+                ForEach(sequence.templates) { template in
+                    Button {
+                        if variant.editor.isEmpty { insert(template.id) } else { replacement = template }
+                    } label: {
+                        Text(template.name)
+                        Text(template.subject)
+                    }
+                }
+            }
+            if AppModel.shared.isAdmin {
+                Section {
+                    Button("Sačuvaj korak kao šablon", systemImage: "square.and.arrow.down") {
+                        variant.editor.blur()
+                        templateSheet = .save(EmailSettings.Template(
+                            id: 0, name: "\(data.name) — korak \(index + 1)",
+                            // Odgovor u istoj niti nema svoj naslov
+                            subject: variant.subject.filled ?? draft.steps.first?.variants.first?.subject ?? "",
+                            body: variant.editor.html
+                        ))
+                    }
+                    .disabled(variant.editor.isEmpty)
+                    Button("Uredi šablone", systemImage: "pencil") { templateSheet = .manage }
+                }
+            }
+        }
+    }
+
+    private func insert(_ id: Int) {
+        let target = step.current.id
+        Task {
+            guard
+                let template = await CampaignTemplate.load(id),
+                let position = step.variants.firstIndex(where: { $0.id == target })
+            else { return }
+            step.variants[position] = .init(template)
         }
     }
 

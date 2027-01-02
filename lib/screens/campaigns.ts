@@ -47,6 +47,16 @@ export async function loadCampaigns(project: Project) {
   }));
 }
 
+// Spisak za izbor kampanje
+export async function loadCampaignNames(project: Project) {
+  const { data } = await createClient()
+    .from("campaigns")
+    .select("id, name, status")
+    .eq("project_id", project.id)
+    .order("created_at", { ascending: false });
+  return data ?? [];
+}
+
 // Da li je kampanja sa aktivnog projekta proverava pozivalac
 export async function findCampaign(id: number): Promise<CampaignRow | null> {
   const { data } = await createClient()
@@ -152,52 +162,16 @@ export async function loadCampaignOverview(campaign: CampaignRow) {
   };
 }
 
-// Kartica Niz mejlova
-export async function loadCampaignSequence({
-  id: campaignId,
-  text_only: textOnly,
-}: CampaignRow) {
+// Editor dobija slike kao data: URL (u bazi su reference)
+export async function loadCampaignSteps(campaignId: number) {
   const supabase = createClient();
+  const { data: steps } = await supabase
+    .from("campaign_steps")
+    .select("position, delay_days, same_thread, variants")
+    .eq("campaign_id", campaignId)
+    .order("position");
 
-  const [
-    { data: steps },
-    { data: sample },
-    { data: customRows },
-    { data: accounts },
-  ] = await Promise.all([
-    supabase
-      .from("campaign_steps")
-      .select("position, delay_days, same_thread, variants")
-      .eq("campaign_id", campaignId)
-      .order("position"),
-    supabase
-      .from("campaign_leads")
-      .select(
-        "id, email, custom_fields, contacts(first_name, last_name, company, job_title, city, gender, vocative)",
-      )
-      .eq("campaign_id", campaignId)
-      .order("id")
-      .limit(1)
-      .maybeSingle(),
-    supabase
-      .from("campaign_leads")
-      .select("custom_fields")
-      .eq("campaign_id", campaignId)
-      .order("id")
-      .limit(500),
-    supabase
-      .from("email_accounts")
-      .select("id, email, from_name, signature, status")
-      .order("email"),
-  ]);
-
-  const customKeys = new Set<string>();
-  for (const row of customRows ?? []) {
-    for (const key of Object.keys(row.custom_fields ?? {})) customKeys.add(key);
-  }
-
-  // Editor dobija slike kao data: URL (u bazi su reference)
-  const restored = await Promise.all(
+  return Promise.all(
     (steps ?? []).map(async (step) => ({
       delayDays: step.delay_days,
       sameThread: step.same_thread,
@@ -209,12 +183,49 @@ export async function loadCampaignSequence({
       ),
     })),
   );
+}
+
+// Kartica Niz mejlova
+export async function loadCampaignSequence({
+  id: campaignId,
+  text_only: textOnly,
+}: CampaignRow) {
+  const supabase = createClient();
+
+  const [steps, { data: sample }, { data: customRows }, { data: accounts }] =
+    await Promise.all([
+      loadCampaignSteps(campaignId),
+      supabase
+        .from("campaign_leads")
+        .select(
+          "id, email, custom_fields, contacts(first_name, last_name, company, job_title, city, gender, vocative)",
+        )
+        .eq("campaign_id", campaignId)
+        .order("id")
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("campaign_leads")
+        .select("custom_fields")
+        .eq("campaign_id", campaignId)
+        .order("id")
+        .limit(500),
+      supabase
+        .from("email_accounts")
+        .select("id, email, from_name, signature, status")
+        .order("email"),
+    ]);
+
+  const customKeys = new Set<string>();
+  for (const row of customRows ?? []) {
+    for (const key of Object.keys(row.custom_fields ?? {})) customKeys.add(key);
+  }
 
   return {
     campaignId,
     textOnly,
-    initialSteps: restored.length
-      ? restored
+    initialSteps: steps.length
+      ? steps
       : [
           {
             delayDays: 0,
@@ -296,6 +307,8 @@ export async function loadCampaignLeads(
   // Strana van opsega (stari link, uklonjeni leadovi)
   const outOfRange =
     page > 1 && (error?.code === "PGRST103" || leads?.length === 0);
+  // Prazan spisak bi izgledao kao da su leadovi nestali
+  if (error && !outOfRange) throw new Error(error.message);
 
   const counts: Partial<Record<LeadStatus, number>> = Object.fromEntries(
     statusCounts.filter(([, n]) => n > 0),

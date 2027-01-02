@@ -548,6 +548,12 @@ struct CampaignOverviewData: Decodable {
     let overview: Overview
 }
 
+struct TemplateName: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let subject: String
+}
+
 struct SequenceData: Decodable {
     struct Step: Decodable {
         let delayDays: Int
@@ -566,9 +572,13 @@ struct SequenceData: Decodable {
         let sampleEmail: String?
         let accounts: [Mailbox]
         let textOnly: Bool
+        let templates: [TemplateName]
+        /// Polja koja rade i u običnom mejlu
+        let templatePlaceholders: [Placeholder]
     }
 
     let id: Int
+    let name: String
     let status: String
     let sequence: Sequence
 }

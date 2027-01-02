@@ -32,7 +32,12 @@ struct CampaignsView: View {
         .live(screen)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Email nalozi", systemImage: "at") { app.push(.page(.accounts)) }
+                Menu("Uz kampanje", systemImage: "ellipsis") {
+                    Button("Email nalozi", systemImage: "at") { app.push(.page(.accounts)) }
+                    if app.isAdmin {
+                        Button("Mejl šabloni", systemImage: "doc.text") { app.push(.page(.templates)) }
+                    }
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Nova kampanja", systemImage: "plus") { isAdding = true }
@@ -113,14 +118,18 @@ struct CampaignView: View {
     private let app = AppModel.shared
 
     @State private var screen: Screen<CampaignOverviewData>
-    @State private var mode = Mode.overview
+    @State private var mode: Mode
+    /// Čeka da uđe u niz; posle toga je prazno, da se ne ponudi opet
+    @State private var template: Int?
     @State private var isLaunching = false
     @State private var isDeleting = false
     @State private var isPausing = false
     @Environment(\.dismiss) private var dismiss
 
-    init(id: Int) {
+    init(id: Int, template: Int? = nil) {
         self.id = id
+        _mode = State(initialValue: template == nil ? .overview : .sequence)
+        _template = State(initialValue: template)
         _screen = State(initialValue: Screen("kampanja", ["id": "\(id)"]))
     }
 
@@ -133,7 +142,7 @@ struct CampaignView: View {
                 } else {
                     LoadState(error: screen.error) { await screen.load() }
                 }
-            case .sequence: CampaignSequence(id: id)
+            case .sequence: CampaignSequence(id: id, template: $template)
             case .leads: CampaignLeads(id: id)
             case .settings: CampaignSettings(id: id)
             }

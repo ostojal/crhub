@@ -139,6 +139,23 @@ export function requiredPlaceholders(text: string): string[] {
   return [...found];
 }
 
+// Delovi teksta koje razume samo kampanja: u običnom mejlu bi ostali ovako
+// kako su napisani. Bitno kad se mejl iz kampanje sačuva kao šablon.
+export function campaignOnlyParts(text: string): string[] {
+  const found = new Set<string>();
+  const rest = text.replace(PLACEHOLDER, (match, token: string, fallback) => {
+    const key = token.toLowerCase();
+    const known =
+      key === "postovani" ||
+      CONTACT_PLACEHOLDERS.includes(key) ||
+      SENDER_PLACEHOLDERS.includes(key);
+    if (!known || fallback !== undefined) found.add(match);
+    return "";
+  });
+  for (const match of rest.matchAll(SPINTAX)) found.add(match[0]);
+  return [...found];
+}
+
 export function spintaxSeed(leadId: number, step: number): number {
   return leadId * 7919 + step * 104729;
 }
