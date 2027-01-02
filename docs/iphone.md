@@ -3,10 +3,12 @@
 Aplikacija je u `ios/`. Traži **iOS 26 ili noviji** (zbog Liquid Glass izgleda) i
 **Xcode 26 ili noviji** na Mac-u.
 
-Trake, pretraga, obaveštenja i prijava su izvorni iOS ekrani, a sadržaj između
-njih su iste strane kao na sajtu. Zato svaka izmena sajta stigne u aplikaciju
-čim se objavi na Vercelu, bez nove instalacije. Aplikacija se ponovo instalira
-samo kad se promeni nešto u `ios/`.
+Sve strane i sve radnje sa sajta su izvorni iOS ekrani. Aplikacija sa servera
+uzima samo podatke, pa izmene podataka vidi odmah. Nova strana ili dugme na
+sajtu mora da se doda i u `ios/`, i tada se aplikacija ponovo instalira.
+
+Web prikaz postoji na samo dva mesta, kao i u Apple Mail-u: za sadržaj mejla i
+za polje u kome se mejl piše. Oba rade na telefonu, bez učitavanja sajta.
 
 ## Podešavanje (jednom)
 
@@ -78,10 +80,20 @@ minuta, a ručno poslati mejlovi na 5 minuta prvih 7 dana, pa na sat.
 
 ## Za razvoj
 
-Sajt aplikaciju prepoznaje po `CRHubiOS` u User-Agent-u (`lib/ios/app.ts`) i tada
-ne crta zaglavlje i donju traku. Trake se pune preko
-`components/ios/ios-bridge.tsx`, a na drugoj strani je
-`ios/CRHub/WebViewController.swift`; ta dva fajla se menjaju zajedno.
+Server i aplikacija se menjaju zajedno:
+
+| Šta                          | Server                                    | Aplikacija                      |
+| ---------------------------- | ----------------------------------------- | ------------------------------- |
+| podaci za ekran              | `/api/ios/screen/…`, `lib/ios/screens.ts` | `Core/Models.swift`, `Screens/` |
+| radnje (server akcije)       | `/api/ios/action`, `lib/ios/actions.ts`   | `API.call`, `AppModel.run`      |
+| prijava i povezivanje Gmaila | `/api/ios/login`, `/api/ios/google`       | `Core/Session.swift`            |
+
+Strane sajta i ekrani aplikacije čitaju podatke istim funkcijama iz
+`lib/screens/`, a server akcije same proveravaju prava. Nova server akcija mora
+da se doda na spisak u `lib/ios/actions.ts` da bi aplikacija smela da je pozove.
+
+Aplikacija iz Xcode-a može da se pokrene sa lokalnim serverom: u šemi se upiše
+promenljiva `CRHUB_URL` (npr. `http://localhost:3000`). Radi samo u Debug verziji.
 
 Svako guranje izmene u `ios/` proverava da li se aplikacija prevodi
 (`.github/workflows/ios.yml`).

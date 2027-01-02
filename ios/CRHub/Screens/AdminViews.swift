@@ -175,7 +175,7 @@ struct ProjectsView: View {
                 .font(.footnote).foregroundStyle(Color.mutedText)
             if !isActive, !project.archived {
                 AsyncButton("Pređi na projekat", systemImage: "arrow.right") {
-                    await app.switchProject(Project(id: project.id, slug: project.slug, name: project.name))
+                    await app.switchProject(Project(id: project.id, slug: project.slug, name: project.name, archived: project.archived))
                 }
                 .buttonStyle(.action(.outline))
             }
