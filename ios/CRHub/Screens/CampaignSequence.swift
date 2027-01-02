@@ -101,6 +101,7 @@ extension HTMLText {
 @MainActor
 @Observable
 final class SequenceDraft {
+    @MainActor
     @Observable
     final class Step: Identifiable {
         let id = UUID()
@@ -118,6 +119,7 @@ final class SequenceDraft {
         var current: Variant { variants[min(selected, variants.count - 1)] }
     }
 
+    @MainActor
     @Observable
     final class Variant: Identifiable {
         let id = UUID()
