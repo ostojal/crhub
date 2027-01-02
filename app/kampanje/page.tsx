@@ -23,7 +23,7 @@ function percent(part: number, whole: number): string {
 }
 
 export default async function CampaignsPage() {
-  await requireRole("admin", "editor");
+  const me = await requireRole("admin", "editor");
   const project = await requireActiveProject();
   const rows = await loadCampaigns(project).catch((error: Error) => error);
   if (rows instanceof Error) {
@@ -55,7 +55,7 @@ export default async function CampaignsPage() {
         </div>
       </div>
 
-      <CampaignsNav active="campaigns" />
+      <CampaignsNav active="campaigns" role={me.role} />
 
       {rows.length === 0 ? (
         <div className="rounded-md border p-10 text-center">

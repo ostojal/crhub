@@ -56,6 +56,7 @@ import { loadEmails } from "@/lib/screens/emails";
 import { loadAdminDashboard } from "@/lib/screens/home";
 import { loadInbox, loadInboxDetail } from "@/lib/screens/inbox";
 import { loadMyContacts } from "@/lib/screens/my-contacts";
+import { loadTemplateList } from "@/lib/screens/templates";
 import { createClient } from "@/lib/supabase/server";
 import { loadTasks } from "@/lib/tasks";
 import { getTeam } from "@/lib/team";
@@ -180,8 +181,13 @@ async function loadCampaignScreen({ project, params }: Context) {
 
   switch (param(params, "tab")) {
     case "sekvenca": {
-      const { initialSteps, customKeys, sample, accounts, textOnly } =
-        await loadCampaignSequence(campaign);
+      const [
+        { initialSteps, customKeys, sample, accounts, textOnly },
+        templates,
+      ] = await Promise.all([
+        loadCampaignSequence(campaign),
+        loadTemplateList(campaign.project_id),
+      ]);
       return {
         ...header,
         sequence: {
@@ -190,6 +196,8 @@ async function loadCampaignScreen({ project, params }: Context) {
           sampleEmail: sample?.email ?? null,
           accounts: accounts.map(({ id, email }) => ({ id, email })),
           textOnly,
+          templates,
+          templatePlaceholders: placeholderList(PLACEHOLDER_TOKENS),
         },
       };
     }

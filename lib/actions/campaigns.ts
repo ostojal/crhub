@@ -54,6 +54,8 @@ import {
   restoreInlineImages,
   storeInlineImages,
 } from "@/lib/email/stored-images";
+import { loadCampaignSteps } from "@/lib/screens/campaigns";
+import { findTemplate } from "@/lib/screens/templates";
 import { matchesSearch } from "@/lib/search-text";
 import { chunks, fetchAll } from "@/lib/supabase/fetch-all";
 import { createClient } from "@/lib/supabase/server";
@@ -364,6 +366,34 @@ export async function saveCampaignSequence(
 
   revalidateCampaign(id);
   return { ok: true, message: "Niz mejlova je sačuvan." };
+}
+
+// Ceo šablon iz podešavanja, kad se bira za korak kampanje
+export async function getTemplateForCampaign(id: number): Promise<
+  | {
+      ok: true;
+      template: { id: number; name: string; subject: string; body: string };
+    }
+  | { ok: false; error: string }
+> {
+  const ctx = await checkProjectRole("admin", "editor");
+  if (!ctx.ok) return ctx;
+  const template = isId(id) ? await findTemplate(ctx.project.id, id) : null;
+  return template
+    ? { ok: true, template }
+    : { ok: false, error: "Šablon više ne postoji." };
+}
+
+// Mejlovi kampanje, kad se od jednog pravi šablon
+export async function getCampaignMails(
+  id: number,
+): Promise<
+  { ok: true; steps: StepVariant[][] } | { ok: false; error: string }
+> {
+  const access = await campaignAccess(id);
+  if (!access.ok) return access;
+  const steps = await loadCampaignSteps(id);
+  return { ok: true, steps: steps.map((step) => step.variants) };
 }
 
 // Pregled pre pokretanja: šta sprečava slanje i šta vredi proveriti

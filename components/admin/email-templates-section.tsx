@@ -1,33 +1,19 @@
 "use client";
 
-import { Spinner } from "@/components/ui/spinner";
-import { DiscardDialog } from "@/components/discard-dialog";
+import {
+  CampaignMailDialog,
+  UseInCampaignDialog,
+  type CampaignName,
+} from "@/components/admin/template-campaigns";
+import {
+  TemplateDialog,
+  type TemplateDraft,
+} from "@/components/email/template-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  PlaceholderInput,
-  placeholderOptions,
-} from "@/components/ui/placeholder-autocomplete";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import {
-  deleteEmailTemplate,
-  saveEmailTemplate,
-} from "@/lib/actions/email-admin";
-import { isEmptyHtml } from "@/lib/email/html";
-import { PLACEHOLDER_TOKENS } from "@/lib/email/placeholders";
-import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useState, useTransition, type FormEvent } from "react";
+import { deleteEmailTemplate } from "@/lib/actions/email-admin";
+import { MegaphoneIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 export type EmailTemplate = {
@@ -37,14 +23,16 @@ export type EmailTemplate = {
   body: string;
 };
 
-const TEMPLATE_FIELDS = placeholderOptions(PLACEHOLDER_TOKENS);
-
 export function EmailTemplatesSection({
   templates,
+  campaigns,
 }: {
   templates: EmailTemplate[];
+  campaigns: CampaignName[];
 }) {
-  const [editing, setEditing] = useState<EmailTemplate | "new" | null>(null);
+  const [editing, setEditing] = useState<TemplateDraft | "new" | null>(null);
+  const [using, setUsing] = useState<EmailTemplate | null>(null);
+  const [choosingMail, setChoosingMail] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const handleDelete = (id: number, name: string) => {
@@ -60,12 +48,24 @@ export function EmailTemplatesSection({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-4">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle>Šabloni mejlova</CardTitle>
-        <Button size="sm" onClick={() => setEditing("new")}>
-          <PlusIcon data-icon="inline-start" />
-          Dodaj šablon
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {campaigns.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setChoosingMail(true)}
+            >
+              <MegaphoneIcon data-icon="inline-start" />
+              Uzmi iz kampanje
+            </Button>
+          )}
+          <Button size="sm" onClick={() => setEditing("new")}>
+            <PlusIcon data-icon="inline-start" />
+            Dodaj šablon
+          </Button>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-3">
@@ -73,7 +73,8 @@ export function EmailTemplatesSection({
           U naslovu i telu možeš koristiti polja kao <code>{"{{ime}}"}</code>,{" "}
           <code>{"{{oslovljavanje}}"}</code> („Poštovani Predraže”) ili{" "}
           <code>{"{{firma}}"}</code> — otkucaj {"{{"} u editoru za listu. Pri
-          izboru šablona se zamenjuju podacima kontakta.
+          izboru šablona se zamenjuju podacima kontakta. Isti šabloni se biraju
+          i u nizu mejlova svake kampanje.
         </p>
 
         {templates.length === 0 ? (
@@ -94,6 +95,15 @@ export function EmailTemplatesSection({
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="Koristi u kampanji"
+                    aria-label={`Koristi šablon ${template.name} u kampanji`}
+                    onClick={() => setUsing(template)}
+                  >
+                    <MegaphoneIcon className="size-4" />
+                  </Button>
                   <Button
                     variant="ghost"
                     size="icon"
@@ -121,121 +131,30 @@ export function EmailTemplatesSection({
       {editing && (
         <TemplateDialog
           template={editing === "new" ? null : editing}
+          // Tekst iz kampanje može i da osveži postojeći šablon
+          existing={
+            editing !== "new" && editing.id === undefined ? templates : []
+          }
           onClose={() => setEditing(null)}
         />
       )}
-    </Card>
-  );
-}
-
-function TemplateDialog({
-  template,
-  onClose,
-}: {
-  template: EmailTemplate | null;
-  onClose: () => void;
-}) {
-  const [body, setBody] = useState(template?.body ?? "");
-  const [subject, setSubject] = useState(template?.subject ?? "");
-  const [isPending, startTransition] = useTransition();
-  const [discarding, setDiscarding] = useState(false);
-  const dirty =
-    body !== (template?.body ?? "") || subject !== (template?.subject ?? "");
-  useUnsavedChanges(dirty);
-  const requestClose = () => {
-    if (dirty && !isPending) setDiscarding(true);
-    else onClose();
-  };
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-
-    startTransition(async () => {
-      const result = await saveEmailTemplate({
-        ...(template && { id: template.id }),
-        name: String(form.get("name") ?? ""),
-        subject,
-        body,
-      });
-
-      if (result.ok) {
-        toast.success(result.message);
-        onClose();
-      } else {
-        toast.error(result.error);
-      }
-    });
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && requestClose()}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            {template ? "Izmeni šablon" : "Novi šablon"}
-          </DialogTitle>
-          <DialogDescription>
-            Otkucaj {"{{"} u naslovu ili tekstu da ubaciš polje (ime,
-            oslovljavanje po padežu, firma…).
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="template-name">Naziv šablona</Label>
-            <Input
-              id="template-name"
-              name="name"
-              required
-              defaultValue={template?.name}
-              placeholder="Prvi kontakt"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="template-subject">Naslov mejla</Label>
-            <PlaceholderInput
-              id="template-subject"
-              value={subject}
-              onChange={setSubject}
-              options={TEMPLATE_FIELDS}
-              required
-              placeholder="Saradnja sa {{firma}}"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Telo mejla</Label>
-            <RichTextEditor
-              defaultValue={template?.body ?? ""}
-              onChange={setBody}
-              ariaLabel="Telo mejla"
-              placeholder="{{oslovljavanje}}, …"
-              minHeight="16rem"
-              placeholders={TEMPLATE_FIELDS}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={requestClose}>
-              Otkaži
-            </Button>
-            <Button type="submit" disabled={isPending || isEmptyHtml(body)}>
-              {isPending && <Spinner data-icon="inline-start" />}
-              {isPending ? "Čuvanje…" : "Sačuvaj"}
-            </Button>
-          </DialogFooter>
-        </form>
-
-        <DiscardDialog
-          open={discarding}
-          title="Odbaciti izmene šablona?"
-          description="Šablon nije sačuvan. Ako zatvoriš, izmene su izgubljene."
-          onCancel={() => setDiscarding(false)}
-          onConfirm={onClose}
+      {using && (
+        <UseInCampaignDialog
+          template={using}
+          campaigns={campaigns}
+          onClose={() => setUsing(null)}
         />
-      </DialogContent>
-    </Dialog>
+      )}
+      {choosingMail && (
+        <CampaignMailDialog
+          campaigns={campaigns}
+          onPick={(mail) => {
+            setChoosingMail(false);
+            setEditing(mail);
+          }}
+          onClose={() => setChoosingMail(false)}
+        />
+      )}
+    </Card>
   );
 }

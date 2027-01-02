@@ -19,6 +19,8 @@ import { nextWindowStart } from "@/lib/campaigns/time";
 import { requireRole } from "@/lib/dal";
 import type { CampaignRow } from "@/lib/database.types";
 import { pageParam } from "@/lib/page-param";
+import { findTemplate, loadTemplateList } from "@/lib/screens/templates";
+import { isId } from "@/lib/validate";
 import { requireActiveProject } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 import { ArrowLeftIcon } from "lucide-react";
@@ -54,7 +56,7 @@ export default async function CampaignPage({
 
   // Provera uloge i kampanja idu istim kruženjem do baze. Bez uloge requireRole
   // preusmerava, pa render ne stigne do dohvaćenog reda.
-  const [, campaign] = await Promise.all([
+  const [me, campaign] = await Promise.all([
     requireRole("admin", "editor"),
     findCampaign(id),
   ]);
@@ -124,7 +126,13 @@ export default async function CampaignPage({
       {/* Zaglavlje i kartice se vide odmah, a sadržaj kartice stiže za njima */}
       <Suspense key={tab} fallback={<SectionLoading />}>
         {tab === "pregled" && <OverviewTab campaign={campaign} />}
-        {tab === "sekvenca" && <SequenceTab campaign={campaign} />}
+        {tab === "sekvenca" && (
+          <SequenceTab
+            campaign={campaign}
+            templateId={Number(param("sablon"))}
+            canEditTemplates={me.role === "admin"}
+          />
+        )}
         {tab === "leadovi" && (
           <LeadsTab
             campaign={campaign}
@@ -143,8 +151,30 @@ async function OverviewTab({ campaign }: { campaign: CampaignRow }) {
   return <CampaignOverview {...await loadCampaignOverview(campaign)} />;
 }
 
-async function SequenceTab({ campaign }: { campaign: CampaignRow }) {
-  return <SequenceEditor {...await loadCampaignSequence(campaign)} />;
+async function SequenceTab({
+  campaign,
+  templateId,
+  canEditTemplates,
+}: {
+  campaign: CampaignRow;
+  // Šablon izabran na strani Mejl šabloni
+  templateId: number;
+  canEditTemplates: boolean;
+}) {
+  const [sequence, templates, incoming] = await Promise.all([
+    loadCampaignSequence(campaign),
+    loadTemplateList(campaign.project_id),
+    isId(templateId) ? findTemplate(campaign.project_id, templateId) : null,
+  ]);
+  return (
+    <SequenceEditor
+      {...sequence}
+      campaignName={campaign.name}
+      templates={templates}
+      incoming={incoming}
+      canEditTemplates={canEditTemplates}
+    />
+  );
 }
 
 async function LeadsTab({
