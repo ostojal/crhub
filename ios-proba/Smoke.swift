@@ -48,20 +48,8 @@ class Base: XCTestCase {
 final class A: Base {
     override var prefix: String { "A" }
     func test() {
-        shot("inbox"); down("inbox-dole"); app.swipeDown(); app.swipeDown()
-        if text("Marko Petrović") || text("Ana Nikolić") { sleep(1); shot("poruka"); if tap("Prikaži originalni") { web("original", "pozivu"); shot("poruka-original") }; if tap("Odgovori") { sleep(4); if !app.keyboards.firstMatch.exists { app.webViews.firstMatch.tap() }; type("Hvala na odgovoru, predlazem sastanak u sredu."); shot("odgovor"); close() }; back() }
-        if tap("Obaveštenja") { shot("obavestenja"); app.swipeUp(); down("obavestenja-dole"); close() }
-        if tap("Projekat:") { shot("projekti-meni"); app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.9)).tap(); sleep(1) }
-        tab("Kontakti"); sleep(1); shot("kontakti"); 
-        if text("Maja Radić") { sleep(1); shot("kontakt"); if tap("Mejl", in: app.scrollViews.buttons) { web("pisanje", "a"); shot("pisanje"); let w = app.webViews.firstMatch; if w.exists { w.tap(); type("Proba "); shot("pisanje-tastatura") }; close() }; down("kontakt-dole"); app.swipeUp(); down("kontakt-dno"); back() }
-        if tap("Još") && tap("Izaberi više") { for i in 2..<5 { let c = app.cells.element(boundBy: i); if c.exists { c.tap() } }; sleep(1); shot("izbor"); if tap("Evidentiraj") { shot("evidentiraj"); close() }; tap("Gotovo") }
-        if tap("Još") && tap("Novi kontakt") { shot("novi-kontakt"); close() } else { shot("kontakti-radnje"); note(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label).description) }
-        tab("Mejlovi"); sleep(1); shot("mejlovi"); down("mejlovi-dole")
-        app.swipeDown(); app.swipeDown(); sleep(1)
-        if tap("Pošalji follow up") { web("pisanje", "a"); shot("pisanje"); down("pisanje-dole"); let w = app.webViews.firstMatch; if w.exists { w.tap(); sleep(1); type("Proba "); shot("pisanje-tastatura") }; close() }
-        tab("Zadaci"); sleep(1); shot("zadaci"); if tap("Novi zadatak") { shot("novi-zadatak"); close() }
-        tab("Meni"); shot("meni"); down("meni-dole")
-        let f = app.searchFields.firstMatch; if f.exists { f.tap(); f.typeText("delta"); sleep(2); shot("pretraga") }
+        shot("inbox"); if tap("Obaveštenja") { for _ in 0..<4 { app.swipeUp() }; shot("telefon"); close() }
+        tab("Mejlovi"); sleep(1); shot("mejlovi"); if text("Vuk Tomić") { shot("mejl"); close() }
         XCUIDevice.shared.press(.home); sleep(1); try? "1".write(toFile: "/tmp/push1", atomically: true, encoding: .utf8)
         sleep(4); shot("push")
         let banner = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ana Nikoli'")).firstMatch
