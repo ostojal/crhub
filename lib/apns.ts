@@ -3,7 +3,7 @@ import "server-only";
 import type { Database } from "@/lib/database.types";
 import type { PushMessage, PushResult } from "@/lib/push";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sign } from "node:crypto";
+import { createPrivateKey, sign, type KeyObject } from "node:crypto";
 import { connect, type ClientHttp2Session } from "node:http2";
 
 // Obaveštenja za aplikaciju na iPhone-u (ios/), pravo preko Apple-a. Telefon
@@ -33,11 +33,10 @@ export function isApnsToken(value: unknown): value is string {
 }
 
 function config() {
-  const teamId = process.env.APNS_TEAM_ID;
-  const keyId = process.env.APNS_KEY_ID;
-  const bundleId = process.env.APNS_BUNDLE_ID;
-  // Na Vercelu se ključ ponekad zalepi u jednom redu, sa \n umesto novih redova
-  const privateKey = process.env.APNS_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  const teamId = process.env.APNS_TEAM_ID?.trim();
+  const keyId = process.env.APNS_KEY_ID?.trim();
+  const bundleId = process.env.APNS_BUNDLE_ID?.trim();
+  const privateKey = process.env.APNS_PRIVATE_KEY?.trim();
   if (!teamId || !keyId || !bundleId || !privateKey) return null;
   return { teamId, keyId, bundleId, privateKey };
 }
@@ -47,6 +46,26 @@ export function isApnsConfigured(): boolean {
 }
 
 type Config = NonNullable<ReturnType<typeof config>>;
+
+// Pri lepljenju na Vercel se lako izgube novi redovi ili redovi BEGIN/END, ili
+// se dodaju navodnici, pa se uzima samo sadržaj ključa između njih
+function readKey(value: string): KeyObject {
+  const content = value
+    .replace(/-----[^-]*-----/g, "")
+    .replace(/\\[nr]/g, "")
+    .replace(/[^A-Za-z0-9+/=]/g, "");
+  try {
+    return createPrivateKey({
+      key: Buffer.from(content, "base64"),
+      format: "der",
+      type: "pkcs8",
+    });
+  } catch {
+    throw new Error(
+      "APNS_PRIVATE_KEY nije ispravan. Upiši ceo sadržaj .p8 fajla",
+    );
+  }
+}
 
 let cachedJwt: { value: string; createdAt: number } | null = null;
 
@@ -62,7 +81,7 @@ function providerJwt({ teamId, keyId, privateKey }: Config): string {
     iat: Math.floor(now / 1000),
   })}`;
   const signature = sign("sha256", Buffer.from(unsigned), {
-    key: privateKey,
+    key: readKey(privateKey),
     dsaEncoding: "ieee-p1363",
   }).toString("base64url");
   cachedJwt = { value: `${unsigned}.${signature}`, createdAt: now };
