@@ -50,7 +50,7 @@ final class A: Base {
     func test() {
         shot("inbox"); down("inbox-dole"); app.swipeDown(); app.swipeDown()
         if text("Marko Petrović") || text("Ana Nikolić") { sleep(1); shot("poruka"); if tap("Prikaži originalni") { web("original", "pozivu"); shot("poruka-original") }; if tap("Odgovori") { sleep(4); if !app.keyboards.firstMatch.exists { app.webViews.firstMatch.tap() }; type("Hvala na odgovoru, predlazem sastanak u sredu."); shot("odgovor"); close() }; back() }
-        if tap("Obaveštenja") { shot("obavestenja"); down("obavestenja-dole"); close() }
+        if tap("Obaveštenja") { shot("obavestenja"); app.swipeUp(); down("obavestenja-dole"); close() }
         if tap("Projekat:") { shot("projekti-meni"); app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.9)).tap(); sleep(1) }
         tab("Kontakti"); sleep(1); shot("kontakti"); 
         if text("Maja Radić") { sleep(1); shot("kontakt"); if tap("Mejl", in: app.scrollViews.buttons) { web("pisanje", "a"); shot("pisanje"); let w = app.webViews.firstMatch; if w.exists { w.tap(); type("Proba "); shot("pisanje-tastatura") }; close() }; down("kontakt-dole"); app.swipeUp(); down("kontakt-dno"); back() }
@@ -63,8 +63,9 @@ final class A: Base {
         tab("Meni"); shot("meni"); down("meni-dole")
         let f = app.searchFields.firstMatch; if f.exists { f.tap(); f.typeText("delta"); sleep(2); shot("pretraga") }
         XCUIDevice.shared.press(.home); sleep(1); try? "1".write(toFile: "/tmp/push1", atomically: true, encoding: .utf8)
-        let banner = board.otherElements.matching(NSPredicate(format: "label CONTAINS 'Ana Nikoli'")).firstMatch
-        if banner.waitForExistence(timeout: 20) { shot("push"); banner.tap(); sleep(4); shot("otvoreno-iz-obavestenja") } else { note("nema obavestenja") }
+        sleep(4); shot("push")
+        let banner = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ana Nikoli'")).firstMatch
+        if banner.waitForExistence(timeout: 15) { banner.tap(); sleep(5); shot("otvoreno-iz-obavestenja") } else { note("nema obavestenja"); note(FileManager.default.fileExists(atPath: "/tmp/push1").description) }
     }
 }
 
@@ -85,7 +86,7 @@ final class B: Base {
             tap("Podešavanja"); sleep(1); shot("kampanja-podesavanja"); app.swipeUp(); down("kampanja-podesavanja-dno")
         }
         menu("Kampanje"); if text("Mediji") { tap("Pokreni", in: app.navigationBars.buttons); sleep(2); shot("pokretanje"); close() }
-        menu("Firme"); shot("tabla"); tap("Sve firme"); sleep(1); shot("firme"); if text("Telenor") { sleep(1); shot("firma"); down("firma-dole"); back() }; tap("Duplikati"); sleep(1); shot("duplikati")
+        menu("Firme"); shot("tabla"); tap("Sve firme"); sleep(1); shot("firme"); if text("Delta") { sleep(1); shot("firma"); down("firma-dole"); back() }; tap("Duplikati"); sleep(1); shot("duplikati")
     }
 }
 

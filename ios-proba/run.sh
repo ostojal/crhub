@@ -9,7 +9,7 @@ node -e 'const h=require("http");h.createServer((q,s)=>{const t=Date.now();const
 UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print([x["udid"] for r in sorted(d) if "iOS-26" in r for x in d[r] if x["name"] in ("iPhone 17","iPhone 17 Pro")][-1])')
 xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID build/Build/Products/Debug-iphonesimulator/CRHub.app
-(while [ ! -f /tmp/push1 ]; do sleep 1; done; sleep 1; echo '{"aps":{"alert":{"title":"Odgovor: Ana Nikolić","body":"Hvala na pozivu, rado bismo čuli više detalja o saradnji."},"sound":"default","badge":3,"category":"INBOX","thread-id":"ana"},"url":"/inbox?m=3","inboxId":3}' > /tmp/p.json; xcrun simctl push $UDID com.ostojal.crhub /tmp/p.json) &
+(while [ ! -f /tmp/push1 ]; do sleep 1; done; sleep 1; echo '{"aps":{"alert":{"title":"Odgovor: Ana Nikolić","body":"Hvala na pozivu, rado bismo čuli više detalja o saradnji."},"sound":"default","badge":3,"category":"INBOX","thread-id":"ana"},"url":"/inbox?m=3","inboxId":3}' > /tmp/p.json; xcrun simctl push $UDID com.ostojal.crhub /tmp/p.json > push.log 2>&1) &
 xcodebuild test -project ios-proba/Smoke.xcodeproj -scheme Smoke -only-testing:Smoke/$T -destination "id=$UDID" -derivedDataPath build2 -resultBundlePath smoke.xcresult > test.log 2>&1
 grep -E "SMOKE|error:|passed|failed" test.log | head -80
 xcrun xcresulttool export attachments --path smoke.xcresult --output-path shots > /dev/null
@@ -29,5 +29,6 @@ grep -iE "error|⨯" web.log | sort | uniq -c | head -20
 for f in ~/Library/Logs/DiagnosticReports/CRHub*; do [ -f "$f" ] && head -c 5000 "$f"; done
 xcrun simctl spawn $UDID log show --last 12m --predicate 'process == "CRHub" AND (messageType == fault OR messageType == error) AND (subsystem BEGINSWITH "com.apple.runtime" OR subsystem BEGINSWITH "com.apple.SwiftUI" OR eventMessage CONTAINS "ecod")' --style compact 2>/dev/null | cut -c1-260 | sort -k5 | uniq -f4 | tail -25
 
+cat push.log
 echo "== server"; cat proxy.log | tail -150
 echo "== aplikacija"; xcrun simctl spawn $UDID log show --last 12m --predicate 'eventMessage BEGINSWITH "PROBA"' --style compact 2>/dev/null | cut -c12-23,80-240 | tail -150

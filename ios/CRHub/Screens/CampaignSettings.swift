@@ -73,15 +73,20 @@ private struct CampaignSettingsForm: View {
                     Button("Poveži nalog") { app.push(.page(.accounts)) }
                 }
                 ForEach(settings.accounts) { account in
-                    HStack {
+                    VStack(alignment: .leading, spacing: 6) {
                         CheckRow(title: account.email, detail: "\(account.dailyLimit)/dan", isOn: member(account.id, $draft.accounts))
-                        if account.status != "active" {
-                            Badge(
-                                text: account.status == "broken" ? "Veza prekinuta" : "Pauziran",
-                                look: account.status == "broken" ? .destructive : .secondary
-                            )
+                        if account.status != "active" || !account.canRead {
+                            FlowLayout {
+                                if account.status != "active" {
+                                    Badge(
+                                        text: account.status == "broken" ? "Veza prekinuta" : "Pauziran",
+                                        look: account.status == "broken" ? .destructive : .secondary
+                                    )
+                                }
+                                if !account.canRead { Badge(text: "Ne čita odgovore", look: .outline) }
+                            }
+                            .padding(.leading, 34)
                         }
-                        if !account.canRead { Badge(text: "Ne čita odgovore", look: .outline) }
                     }
                 }
             } header: {

@@ -139,6 +139,7 @@ struct CampaignLeads: View {
                     .foregroundStyle(lead.hasTerm ? Color.accentColor : .mutedText)
                 Label(lead.salutation, systemImage: "quote.opening")
             }
+            .labelStyle(.inline)
             .font(.caption)
             .monospacedDigit()
             .foregroundStyle(Color.mutedText)

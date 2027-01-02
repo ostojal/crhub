@@ -470,6 +470,21 @@ struct SheetBar: ToolbarContent {
     }
 }
 
+/// U redu liste sistem ikonu i tekst razmakne za celu kolonu; ovako stoje
+/// jedno uz drugo, kao svuda drugde.
+struct InlineLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+extension LabelStyle where Self == InlineLabelStyle {
+    static var inline: InlineLabelStyle { InlineLabelStyle() }
+}
+
 /// Obrazac u bojama sajta umesto sistemske sive
 struct PageForm<Content: View>: View {
     @ViewBuilder var content: Content

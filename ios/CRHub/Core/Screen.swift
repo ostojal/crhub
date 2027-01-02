@@ -4,6 +4,8 @@ import SwiftUI
 protocol Loadable: AnyObject {
     var loadedAt: Date? { get }
     var loadedRevision: Int { get }
+    var isLoading: Bool { get }
+    var loadingRevision: Int { get }
     func load() async
 }
 
@@ -21,6 +23,7 @@ final class Screen<Value: Decodable>: Loadable {
 
     @ObservationIgnored private(set) var loadedAt: Date?
     @ObservationIgnored private(set) var loadedRevision = -1
+    @ObservationIgnored private(set) var loadingRevision = -1
     @ObservationIgnored private var shownKey: String
     @ObservationIgnored private var ticket = 0
 
@@ -49,6 +52,9 @@ final class Screen<Value: Decodable>: Loadable {
         ticket += 1
         let mine = ticket
         let key = key
+        let revision = AppModel.shared.revision
+        loadingRevision = revision
+        isLoading = true
         if key != shownKey || value == nil {
             // Drugi projekat ili filter: ako u kešu nema ničega, stari podaci
             // drugog projekta ne smeju da ostanu
@@ -62,8 +68,6 @@ final class Screen<Value: Decodable>: Loadable {
             shownKey = key
         }
 
-        isLoading = true
-        let revision = AppModel.shared.revision
         do {
             let data = try await API.screen(name, query)
             let fresh = try await API.decode(Value.self, from: data)
@@ -105,6 +109,7 @@ final class PagedScreen<Page: PageResponse>: Loadable {
 
     @ObservationIgnored private(set) var loadedAt: Date?
     @ObservationIgnored private(set) var loadedRevision = -1
+    @ObservationIgnored private(set) var loadingRevision = -1
     @ObservationIgnored private var shownKey: String
     @ObservationIgnored private var ticket = 0
     @ObservationIgnored private var pages = 1
@@ -140,6 +145,9 @@ final class PagedScreen<Page: PageResponse>: Loadable {
         ticket += 1
         let mine = ticket
         let key = key
+        let revision = AppModel.shared.revision
+        loadingRevision = revision
+        isLoading = true
         if key != shownKey || items == nil {
             let cached = await Cache.read(Page.self, key)
             guard mine == ticket else { return }
@@ -154,8 +162,6 @@ final class PagedScreen<Page: PageResponse>: Loadable {
             shownKey = key
         }
 
-        isLoading = true
-        let revision = AppModel.shared.revision
         do {
             // Posle izmene se osvežava sve što je već izlistano, da spisak ne
             // skoči na početak
@@ -233,6 +239,8 @@ private struct LiveModifier<Source: Loadable>: ViewModifier {
     }
 
     private func refresh(after seconds: TimeInterval) {
+        // Ekran se pri otvaranju javi i kad se pojavi i kad aplikacija postane aktivna
+        guard !source.isLoading || source.loadingRevision != AppModel.shared.revision else { return }
         let isFresh = source.loadedAt.map { Date.now.timeIntervalSince($0) < seconds } ?? false
         guard !isFresh || source.loadedRevision != AppModel.shared.revision else { return }
         Task { await source.load() }

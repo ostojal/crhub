@@ -158,6 +158,7 @@ final class AppModel {
     }
 
     private var pendingPath: String?
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
 
     private init() {
         theme = Theme(rawValue: UserDefaults.standard.string(forKey: Self.themeKey) ?? "") ?? .system
@@ -225,10 +226,18 @@ final class AppModel {
 
     // MARK: Osvežavanje
 
+    /// Pokretanje i povratak u aplikaciju traže isto u istom trenutku, pa drugi
+    /// poziv čeka prvi umesto da pita server još jednom.
     func refresh() async {
-        async let session: Void = refreshSession()
-        async let notifications: Void = refreshNotifications()
-        _ = await (session, notifications)
+        if let refreshing { return await refreshing.value }
+        let task = Task {
+            async let session: Void = refreshSession()
+            async let notifications: Void = refreshNotifications()
+            _ = await (session, notifications)
+        }
+        refreshing = task
+        await task.value
+        refreshing = nil
     }
 
     func refreshSession() async {

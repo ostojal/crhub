@@ -24,6 +24,8 @@ struct MessageView: View {
             }
         }
         .navigationTitle(screen.value?.message.sender ?? "Poruka")
+        // Odmah, da se traka ne menja kad poruka stigne
+        .toolbar(.hidden, for: .tabBar)
         .live(screen)
         .task(id: screen.value?.message.isRead) { await markRead() }
     }
@@ -61,7 +63,6 @@ struct MessageView: View {
                 }
             }
         }
-        .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $isReplying) { ReplyView(message: message) }
     }
 
