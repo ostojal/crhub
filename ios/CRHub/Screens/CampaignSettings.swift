@@ -13,7 +13,7 @@ struct CampaignSettings: View {
     var body: some View {
         Group {
             if let settings = screen.value?.settings {
-                // Sačuvane izmene prave obrazac iznova, a osvežavanje ga ne dira
+                // Obrazac drži svoje vrednosti, pa osvežavanje ne briše započete izmene
                 CampaignSettingsForm(settings: settings) { await screen.load() }
             } else {
                 LoadState(error: screen.error) { await screen.load() }
