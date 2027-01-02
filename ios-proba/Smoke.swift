@@ -49,16 +49,12 @@ final class A: Base {
     override var prefix: String { "A" }
     func test() {
         shot("inbox")
-        tab("Mejlovi"); sleep(1); if text("Vuk Tomić") { web("mejl", "pozivamo"); shot("mejl"); close() }
-        XCUIDevice.shared.press(.home)
-        for i in 0..<5 { sleep(2); note("stanje \(i*2+2)s: \(app.state.rawValue)") }
+        func raw(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .medium); a.name = n; a.lifetime = .keepAlways; add(a) }
+        for i in 1...3 { XCUIDevice.shared.press(.home); sleep(6); note("u pozadini \(i): \(app.state.rawValue)"); app.activate(); sleep(4); note("nazad \(i): \(app.state.rawValue)") }
+        XCUIDevice.shared.press(.home); sleep(3)
         try? "1".write(toFile: "/tmp/push1", atomically: true, encoding: .utf8)
-        sleep(25); note("stanje posle obavestenja: \(app.state.rawValue)")
-        // Dodir na obaveštenje u centru za obaveštenja
-        board.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.005)).press(forDuration: 0.1, thenDragTo: board.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.8))); sleep(2)
-        let s1 = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .medium); s1.name = "A80-centar"; s1.lifetime = .keepAlways; add(s1)
-        let b = board.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ana Nikoli'")).firstMatch
-        if b.waitForExistence(timeout: 15) { b.tap(); sleep(10); shot("otvoreno") } else { note("nema u centru"); print(board.debugDescription.prefix(3000)) }
+        sleep(4); raw("A80-push")
+        board.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.115)).tap(); sleep(12); raw("A81-otvoreno"); note("posle dodira: \(app.state.rawValue)")
     }
 }
 
