@@ -1,8 +1,8 @@
 import SwiftUI
 import UserNotifications
 
-enum AppTab: String, Hashable {
-    case inbox, contacts, emails, tasks, menu
+enum AppTab: Hashable {
+    case page(Page), menu
 }
 
 /// Strane iz menija, istim redom kao na sajtu (lib/nav.ts)
@@ -32,6 +32,18 @@ enum Page: String, Hashable, CaseIterable, Identifiable {
         case .history: "Istorija izmena"
         case .trash: "Korpa"
         case .privacy: "Politika privatnosti"
+        }
+    }
+
+    /// Na donjoj traci nema mesta za ceo naziv
+    var barTitle: String {
+        switch self {
+        case .myContacts: "Kontakti"
+        case .accounts: "Nalozi"
+        case .templates: "Šabloni"
+        case .tags: "Oznake"
+        case .history: "Istorija"
+        default: title
         }
     }
 
@@ -72,11 +84,18 @@ enum Page: String, Hashable, CaseIterable, Identifiable {
         }
     }
 
-    /// Strane koje nisu na donjoj traci
     static func main(for role: Role) -> [Page] {
         switch role {
-        case .admin, .editor: [.home, .companies, .campaigns, .analytics]
-        case .user: [.home, .analytics]
+        case .admin, .editor: [.home, .contacts, .companies, .emails, .campaigns, .inbox, .tasks, .analytics]
+        case .user: [.home, .myContacts, .emails, .inbox, .tasks, .analytics]
+        }
+    }
+
+    /// Donja traka dok je korisnik ne promeni
+    static func defaultBar(for role: Role) -> [Page] {
+        switch role {
+        case .admin, .editor: [.contacts, .campaigns, .inbox, .tasks]
+        case .user: [.myContacts, .emails, .inbox, .tasks]
         }
     }
 
@@ -85,8 +104,7 @@ enum Page: String, Hashable, CaseIterable, Identifiable {
     }
 
     static func all(for role: Role) -> [Page] {
-        let tabs: [Page] = [role == .user ? .myContacts : .contacts, .emails, .inbox, .tasks]
-        return tabs + main(for: role) + settings(for: role)
+        main(for: role) + settings(for: role)
             // Urednik do naloga stiže sa strane Kampanje
             + (role == .editor ? [.accounts] : [])
     }
@@ -96,7 +114,9 @@ enum Route: Hashable {
     case page(Page)
     case contact(Int)
     case company(String)
-    case campaign(Int)
+    /// Šablon sa strane Mejl šabloni, ako treba da uđe u niz
+    case campaign(Int, template: Int? = nil)
+    case tabBar
     case message(Int)
     case userStats(Int, String)
 }
@@ -135,6 +155,9 @@ final class AppModel {
 
     private static let sessionKey = "session"
     private static let themeKey = "theme"
+    private static let barKey = "bar"
+    /// Peto mesto je uvek Meni sa pretragom
+    static let barLimit = 4
 
     private(set) var phase: Phase = .signedOut
     private(set) var session: SessionInfo?
@@ -145,7 +168,23 @@ final class AppModel {
     private(set) var revision = 0
     private(set) var isSwitchingProject = false
 
-    var tab: AppTab = .inbox
+    /// Strane na donjoj traci po izboru korisnika; prazno znači podrazumevane
+    private var chosenBar: [Page]
+    var bar: [Page] {
+        get {
+            // Uloga može da se promeni pa neka izabrana strana više nije dostupna
+            let allowed = Page.all(for: role)
+            let pages = chosenBar.filter { allowed.contains($0) }.prefix(Self.barLimit)
+            return pages.isEmpty ? Page.defaultBar(for: role) : Array(pages)
+        }
+        set {
+            chosenBar = newValue == Page.defaultBar(for: role) ? [] : newValue
+            UserDefaults.standard.set(chosenBar.map(\.rawValue), forKey: Self.barKey)
+            keepTabOnBar()
+        }
+    }
+
+    var tab: AppTab = .menu
     var paths: [AppTab: [Route]] = [:]
     /// Otvoren prozor zvonca ili naloga; adresa iz obaveštenja ga zatvara
     var isShowingNotifications = false
@@ -162,11 +201,13 @@ final class AppModel {
 
     private init() {
         theme = Theme(rawValue: UserDefaults.standard.string(forKey: Self.themeKey) ?? "") ?? .system
+        chosenBar = (UserDefaults.standard.stringArray(forKey: Self.barKey) ?? []).compactMap(Page.init)
         if let data = UserDefaults.standard.data(forKey: Self.sessionKey) {
             session = try? JSONDecoder().decode(SessionInfo.self, from: data)
         }
         Session.shared.start()
         phase = Session.shared.isSignedIn ? .ready : .signedOut
+        tab = .page(bar[0])
     }
 
     var me: Me? { session?.me }
@@ -193,7 +234,7 @@ final class AppModel {
         await refreshSession()
         if case .pending = phase { return }
         guard session != nil else { return }
-        tab = .inbox
+        tab = .page(bar[0])
         withAnimation { phase = .ready }
         await refreshNotifications()
     }
@@ -247,6 +288,7 @@ final class AppModel {
             let wasFirst = session == nil
             if fresh != session {
                 session = fresh
+                keepTabOnBar()
                 UserDefaults.standard.set(try? JSONEncoder().encode(fresh), forKey: Self.sessionKey)
             }
             sessionError = nil
@@ -319,6 +361,10 @@ final class AppModel {
         Binding { self.paths[tab] ?? [] } set: { self.paths[tab] = $0 }
     }
 
+    private func keepTabOnBar() {
+        if case .page(let page) = tab, !bar.contains(page) { tab = .page(bar[0]) }
+    }
+
     /// Otvara na trenutnoj stavci donje trake
     func push(_ route: Route) {
         paths[tab, default: []].append(route)
@@ -343,22 +389,29 @@ final class AppModel {
         case "inbox":
             let message = components?.queryItems?.first { $0.name == "m" }?.value.flatMap(Int.init)
             if let message { Task { await openMessage(message) } } else { show(.inbox) }
-        case "contacts": show(.contacts, id.map { [.contact($0)] } ?? [])
-        case "moji-kontakti": show(.contacts)
+        case "contacts": show(contacts, id.map { [.contact($0)] } ?? [])
+        case "moji-kontakti": show(contacts)
         case "mejlovi": show(.emails)
         case "zadaci": show(.tasks)
-        case "firme": show(.menu, [.page(.companies)] + (parts.count > 1 ? [.company(parts[1])] : []))
-        case "kampanje" where parts.count > 1 && parts[1] == "nalozi": show(.menu, [.page(.accounts)])
-        case "kampanje": show(.menu, [.page(.campaigns)] + (id.map { [.campaign($0)] } ?? []))
-        case "analitika": show(.menu, [.page(.analytics)])
-        case "admin": show(.menu)
-        default: show(.menu, [.page(.home)])
+        case "firme": show(.companies, parts.count > 1 ? [.company(parts[1])] : [])
+        case "kampanje" where parts.count > 1 && parts[1] == "nalozi": show(.accounts)
+        case "kampanje": show(.campaigns, id.map { [.campaign($0)] } ?? [])
+        case "analitika": show(.analytics)
+        case "admin" where parts.count > 1 && parts[1] == "mejlovi" && isAdmin: show(.templates)
+        case "admin":
+            tab = .menu
+            paths[.menu] = []
+        default: show(.home)
         }
     }
 
-    private func show(_ tab: AppTab, _ routes: [Route] = []) {
-        self.tab = tab
-        paths[tab] = routes
+    private var contacts: Page { isManager ? .contacts : .myContacts }
+
+    /// Strana koja nije na donjoj traci otvara se iz Menija
+    private func show(_ page: Page, _ routes: [Route] = []) {
+        let isOnBar = bar.contains(page)
+        tab = isOnBar ? .page(page) : .menu
+        paths[tab] = isOnBar ? routes : [.page(page)] + routes
     }
 
     private func openMessage(_ id: Int) async {

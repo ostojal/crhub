@@ -1,0 +1,69 @@
+import SwiftUI
+
+/// Koje su strane na donjoj traci. Traka je ispod, pa se izmena odmah vidi.
+struct TabBarSettings: View {
+    private let app = AppModel.shared
+
+    var body: some View {
+        let bar = app.bar
+        let isFull = bar.count >= AppModel.barLimit
+        List {
+            Section {
+                ForEach(bar) { page in
+                    row(page, symbol: "minus.circle.fill", color: .red, label: "Skloni \(page.title)") {
+                        app.bar.removeAll { $0 == page }
+                    }
+                    .disabled(bar.count == 1)
+                }
+                .onMove { app.bar.move(fromOffsets: $0, toOffset: $1) }
+            } header: {
+                Text("Na traci")
+            } footer: {
+                Text("Najviše \(AppModel.barLimit) strane. Prevuci ih za ručicu desno da promeniš redosled. Meni sa pretragom je uvek tu.")
+            }
+            Section {
+                ForEach(Page.all(for: app.role).filter { !bar.contains($0) }) { page in
+                    row(page, symbol: "plus.circle.fill", color: .green, label: "Dodaj \(page.title)") {
+                        app.bar.append(page)
+                    }
+                    .disabled(isFull)
+                }
+            } header: {
+                Text("Ostale strane")
+            } footer: {
+                if isFull { Text("Traka je puna. Prvo skloni neku stranu.") }
+            }
+            if bar != Page.defaultBar(for: app.role) {
+                Section {
+                    Button("Vrati podrazumevane strane") {
+                        withAnimation { app.bar = Page.defaultBar(for: app.role) }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.page)
+        // Ručice za prevlačenje su stalno tu
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle("Donja traka")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ page: Page, symbol: String, color: Color, label: String, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Button { withAnimation(.snappy, action) } label: {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, color)
+                    .frame(width: 32, height: 36)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(label)
+            PageRow(page: page)
+        }
+    }
+}

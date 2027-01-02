@@ -53,8 +53,19 @@ struct MenuView: View {
             }
             .listRowBackground(Color.card.background(Color.muted.opacity(0.5)))
         }
-        pages("Strane", Page.main(for: app.role))
-        pages("Podešavanja", Page.settings(for: app.role))
+        pages("Strane", Page.main(for: app.role).filter { !app.bar.contains($0) })
+        pages("Podešavanja", Page.settings(for: app.role).filter { !app.bar.contains($0) })
+        Section {
+            NavigationLink(value: Route.tabBar) {
+                HStack(spacing: 12) {
+                    SymbolTile(symbol: "dock.rectangle", tint: .slate, size: 32)
+                    Text("Donja traka")
+                }
+            }
+        } footer: {
+            Text("Izaberi koje su ti strane uvek pod palcem.")
+        }
+        .listRowBackground(Color.card.background(Color.muted.opacity(0.5)))
     }
 
     @ViewBuilder
@@ -63,6 +74,7 @@ struct MenuView: View {
             Section(title) {
                 ForEach(pages) { page in
                     NavigationLink(value: Route.page(page)) { PageRow(page: page) }
+                        .badge(page == .inbox ? app.inboxUnread : 0)
                 }
             }
             .listRowBackground(Color.card.background(Color.muted.opacity(0.5)))
@@ -135,7 +147,7 @@ struct MenuView: View {
     }
 }
 
-private struct PageRow: View {
+struct PageRow: View {
     let page: Page
 
     var body: some View {
