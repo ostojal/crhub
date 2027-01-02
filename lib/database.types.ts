@@ -287,6 +287,15 @@ export type PushSubscriptionRow = {
   created_at: string;
 };
 
+// iPhone na kom je instalirana aplikacija (ios/)
+export type ApnsDeviceRow = {
+  id: number;
+  user_id: number;
+  token: string;
+  sandbox: boolean;
+  created_at: string;
+};
+
 export type CronName = "emails" | "campaigns";
 
 export type CronHeartbeatRow = {
@@ -1001,6 +1010,11 @@ export interface Database {
         PushSubscriptionRow,
         "user_id" | "endpoint" | "p256dh" | "auth",
         [Rel<"push_subscriptions_user_id_fkey", "user_id", "users">]
+      >;
+      apns_devices: TableDef<
+        ApnsDeviceRow,
+        "user_id" | "token",
+        [Rel<"apns_devices_user_id_fkey", "user_id", "users">]
       >;
       cron_heartbeats: TableDef<CronHeartbeatRow, "name">;
       audit_log: TableDef<

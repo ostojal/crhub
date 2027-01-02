@@ -8,6 +8,7 @@ Uputstva:
 - [Kampanje i Inbox](docs/kampanje.md)
 - [Firme, zadaci, obaveštenja, korpa i istorija](docs/rad-u-crm.md)
 - [Projekti](docs/projekti.md)
+- [Aplikacija za iPhone](docs/iphone.md)
 
 SQL skripte u `db/` se pokreću ručno u Supabase SQL editoru; redosled je u
 [docs/mejlovi.md](docs/mejlovi.md#2-supabase).

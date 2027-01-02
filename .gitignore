@@ -40,3 +40,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# iPhone aplikacija
+*.p8
+xcuserdata/
+/ios/build

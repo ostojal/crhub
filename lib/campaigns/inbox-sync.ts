@@ -398,6 +398,8 @@ export async function recordInbound(
     href: `/inbox?m=${inserted.id}`,
     dedupeKey: `inbox:${inserted.id}`,
     pushUrl: `/api/inbox/${inserted.id}/open`,
+    inboxId: inserted.id,
+    pushThread: message.fromEmail,
   });
 
   return true;
@@ -640,6 +642,10 @@ export async function syncInboxes(deadline: number): Promise<SyncResult> {
 
 const PERSONAL_BATCH = 40;
 const PERSONAL_RECHECK_MINUTES = 60;
+// Odgovor najčešće stiže ubrzo posle mejla, pa se sveži mejlovi proveravaju
+// često — inače bi obaveštenje na telefonu kasnilo i do sat vremena
+const PERSONAL_FRESH_DAYS = 7;
+const PERSONAL_FRESH_RECHECK_MINUTES = 5;
 const PERSONAL_LOOKBACK_DAYS = 30;
 
 export async function syncPersonalReplies(
@@ -650,6 +656,12 @@ export async function syncPersonalReplies(
 
   const recheck = new Date(
     Date.now() - PERSONAL_RECHECK_MINUTES * 60_000,
+  ).toISOString();
+  const freshRecheck = new Date(
+    Date.now() - PERSONAL_FRESH_RECHECK_MINUTES * 60_000,
+  ).toISOString();
+  const freshSince = new Date(
+    Date.now() - PERSONAL_FRESH_DAYS * 86_400_000,
   ).toISOString();
   const since = new Date(
     Date.now() - PERSONAL_LOOKBACK_DAYS * 86_400_000,
@@ -664,7 +676,9 @@ export async function syncPersonalReplies(
     .is("replied_at", null)
     .not("gmail_thread_id", "is", null)
     .gte("sent_at", since)
-    .or(`reply_checked_at.is.null,reply_checked_at.lt.${recheck}`)
+    .or(
+      `reply_checked_at.is.null,reply_checked_at.lt.${recheck},and(sent_at.gte.${freshSince},reply_checked_at.lt.${freshRecheck})`,
+    )
     .order("reply_checked_at", { ascending: true, nullsFirst: true })
     .limit(PERSONAL_BATCH);
 

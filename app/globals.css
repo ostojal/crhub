@@ -155,6 +155,24 @@
   }
 }
 
+/* Aplikacija za iPhone. Van slojeva, jer bi je inače nadjačali i :root i
+   Tailwind klase. */
+:root[data-ios-app] {
+  /* Zaobljenije, uz staklene trake oko sadržaja */
+  --radius: 0.7rem;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+/* Osvežava se povlačenjem nadole, pa dugme samo zauzima mesto */
+:root[data-ios-app] [data-page-refresh] {
+  display: none;
+}
+/* Dodir se ponaša kao u izvornim ekranima */
+:root[data-ios-app] :is(a, button, [role="button"], label) {
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
 /* Traka učitavanja na vrhu ekrana (components/progress-bar.tsx). Server ne
    javlja koliko je posla ostalo, pa traka sama usporava ka kraju i popuni se
    tek kad je gotovo. Pojavljuje se sa zadrškom, da ne trepne kad strana stigne

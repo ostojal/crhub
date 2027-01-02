@@ -115,8 +115,11 @@ Na iPhone-u (iOS 16.4 ili noviji):
 3. Zvonce → **Uključi obaveštenja na ovom uređaju** → dozvoli. Odmah stiže
    probno obaveštenje.
 
-Odgovori na mejlove iz kampanja stižu do 5-6 minuta posle mejla, a na ručno
-poslate do sat vremena, jer se tako često proverava pošta. Odjava iz aplikacije
+Umesto toga može da se instalira prava aplikacija, sa brojem na ikonici i
+odgovaranjem iz obaveštenja: [iphone.md](iphone.md).
+
+Odgovori na mejlove iz kampanja stižu do 5-6 minuta posle mejla. Isto važi i za
+ručno poslate prvih 7 dana; stariji se proveravaju na sat vremena. Odjava iz aplikacije
 isključuje obaveštenja na tom uređaju.
 
 ## Korpa i istorija izmena

@@ -6,10 +6,12 @@ import { APP_NAME, ROLE_LABELS } from "@/lib/constants";
 import { getCurrentUser, getSession } from "@/lib/dal";
 import { NAV_LINKS } from "@/lib/nav";
 import { getActiveProject, getProjects } from "@/lib/projects";
+import { isIosApp } from "@/lib/ios/app";
 import { LogOutIcon } from "lucide-react";
 import Link from "next/link";
 import { FdLogo } from "./fd-logo";
 import { BottomNav } from "./bottom-nav";
+import { IosBridge } from "./ios/ios-bridge";
 import { MainNav } from "./main-nav";
 import { NotificationBell } from "./notifications/notification-bell";
 import { NotificationsProvider } from "./notifications/notifications-provider";
@@ -22,6 +24,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
+
+async function logOut() {
+  "use server";
+  await disablePush();
+  await signOut({ redirectTo: "/login" });
+}
 
 export default async function Navbar() {
   const session = await getSession();
@@ -40,6 +48,28 @@ export default async function Navbar() {
 
   const { name, email, image } = session.user;
   const initial = (name ?? email ?? "?").charAt(0).toUpperCase();
+
+  // Aplikacija za iPhone zaglavlje i traku crta sama
+  if (user && (await isIosApp())) {
+    return (
+      <NotificationsProvider projectSlug={activeProject?.slug ?? null}>
+        <IosBridge
+          shell={{
+            user: {
+              name: name ?? email ?? "",
+              email: email ?? "",
+              image: image ?? null,
+              role: ROLE_LABELS[user.role],
+            },
+            projects: projects.map(({ slug, name }) => ({ slug, name })),
+            activeProject: activeProject?.slug ?? null,
+            links,
+          }}
+          signOut={logOut}
+        />
+      </NotificationsProvider>
+    );
+  }
 
   const content = (
     <>
@@ -116,13 +146,7 @@ export default async function Navbar() {
 
                 <DropdownMenuSeparator />
 
-                <form
-                  action={async () => {
-                    "use server";
-                    await disablePush();
-                    await signOut({ redirectTo: "/login" });
-                  }}
-                >
+                <form action={logOut}>
                   <DropdownMenuItem asChild>
                     <Button
                       variant="ghost"
