@@ -10,7 +10,8 @@ UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;d=js
 xcrun simctl bootstatus $UDID -b > /dev/null
 xcrun simctl install $UDID build/Build/Products/Debug-iphonesimulator/CRHub.app
 (while [ ! -f /tmp/push1 ]; do sleep 1; done; sleep 1; echo '{"aps":{"alert":{"title":"Odgovor: Ana Nikolić","body":"Hvala na pozivu, rado bismo čuli više detalja o saradnji."},"sound":"default","badge":3,"category":"INBOX","thread-id":"ana"},"url":"/inbox?m=3","inboxId":3}' > /tmp/p.json; xcrun simctl push $UDID com.ostojal.crhub /tmp/p.json > push.log 2>&1; mkdir -p out; for i in 1 2 3 4 5 6; do xcrun simctl io $UDID screenshot --type=jpeg out/A9$i-baner.jpg >/dev/null 2>&1; sips -Z 1100 out/A9$i-baner.jpg > /dev/null; done) &
-xcodebuild test -project ios-proba/Smoke.xcodeproj -scheme Smoke -only-testing:Smoke/$T -destination "id=$UDID" -derivedDataPath build2 -resultBundlePath smoke.xcresult > test.log 2>&1
+xcrun simctl launch $UDID com.apple.Preferences > /dev/null 2>&1; for i in $(seq 30); do curl -sf localhost:3000/login > /dev/null && break; sleep 1; done; sleep 20
+for try in 1 2 3; do rm -rf smoke.xcresult /tmp/push1; xcodebuild test -project ios-proba/Smoke.xcodeproj -scheme Smoke -only-testing:Smoke/$T -destination "id=$UDID" -derivedDataPath build2 -resultBundlePath smoke.xcresult > test.log 2>&1; grep -q 'Failed to launch' test.log || break; echo ponovo; done
 grep -E "SMOKE|error:|passed|failed" test.log | head -80
 xcrun xcresulttool export attachments --path smoke.xcresult --output-path shots > /dev/null
 python3 - <<'P'
