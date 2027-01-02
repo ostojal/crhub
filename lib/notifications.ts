@@ -16,6 +16,10 @@ export type NewNotification = {
   dedupeKey?: string | null;
   // Šalje se i na uređaje na kojima je push uključen; dodir otvara ovu putanju
   pushUrl?: string;
+  // Poruka iz Inboxa: na iPhone-u dobija dugmad „Odgovori” i „Pročitano”
+  inboxId?: number;
+  // Obaveštenja sa istom oznakom se na iPhone-u slažu u jednu grupu
+  pushThread?: string;
 };
 
 // Nikad ne baca: obaveštenje je dodatak, ne sme da obori posao koji ga šalje
@@ -56,6 +60,8 @@ export async function notify(
         body: item.body?.slice(0, 500),
         url: item.pushUrl,
         tag: item.dedupeKey,
+        inboxId: item.inboxId,
+        thread: item.pushThread,
       },
     );
   }

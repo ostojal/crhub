@@ -1,7 +1,10 @@
 import "server-only";
 
+import { isApnsConfigured, sendToIphone } from "@/lib/apns";
 import { ROLES } from "@/lib/constants";
 import type { Database } from "@/lib/database.types";
+import { unreadEverywhere } from "@/lib/inbox-unread";
+import { isOneOf } from "@/lib/validate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendNotification, WebPushError } from "web-push";
 
@@ -31,6 +34,10 @@ export type PushMessage = {
   url?: string | null;
   // Novo obaveštenje sa istom oznakom zamenjuje prethodno
   tag?: string | null;
+  // Samo za aplikaciju na iPhone-u: poruka iz Inboxa na koju može da se
+  // odgovori iz obaveštenja, i oznaka po kojoj se obaveštenja slažu u grupu
+  inboxId?: number;
+  thread?: string;
 };
 
 function vapidDetails() {
@@ -130,7 +137,19 @@ export async function pushToUsers(
   userIds: number[],
   message: PushMessage,
 ): Promise<void> {
-  if (userIds.length === 0 || !vapidDetails()) return;
+  if (userIds.length === 0) return;
+  await Promise.all([
+    pushToBrowsers(supabase, userIds, message),
+    pushToIphones(supabase, userIds, message),
+  ]);
+}
+
+async function pushToBrowsers(
+  supabase: Client,
+  userIds: number[],
+  message: PushMessage,
+): Promise<void> {
+  if (!vapidDetails()) return;
 
   // Kome je ukinut pristup aplikaciji, ne sme više da dobija sadržaj mejlova
   const { data, error } = await supabase
@@ -145,5 +164,37 @@ export async function pushToUsers(
 
   await Promise.all(
     (data ?? []).map((device) => sendToDevice(supabase, device, message)),
+  );
+}
+
+async function pushToIphones(
+  supabase: Client,
+  userIds: number[],
+  message: PushMessage,
+): Promise<void> {
+  if (!isApnsConfigured()) return;
+
+  const { data, error } = await supabase
+    .from("apns_devices")
+    .select("id, token, sandbox, user_id, users!inner(role)")
+    .in("user_id", userIds)
+    .in("users.role", [...ROLES]);
+  if (error) {
+    console.error(`[apns] Čitanje telefona nije uspelo: ${error.message}`);
+    return;
+  }
+
+  // Broj na ikonici je isti za sve telefone jedne osobe
+  const badges = new Map<number, Promise<number>>();
+  await Promise.all(
+    (data ?? []).map(async (device) => {
+      const { role } = device.users;
+      if (!role || !isOneOf(role, ROLES)) return;
+      const badge =
+        badges.get(device.user_id) ??
+        unreadEverywhere(supabase, { id: device.user_id, role });
+      badges.set(device.user_id, badge);
+      await sendToIphone(supabase, device, message, await badge);
+    }),
   );
 }

@@ -148,6 +148,15 @@
       padding-bottom: var(--bottom-nav);
     }
   }
+  /* Aplikacija za iPhone: dodir se ponaša kao u izvornim ekranima */
+  :root[data-ios-app] {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  :root[data-ios-app] :is(a, button, [role="button"], label) {
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
+  }
   /* Tailwind v4 preflight ostavlja cursor: default na dugmadima */
   button:not(:disabled),
   [role="button"]:not(:disabled) {

@@ -1,10 +1,33 @@
 import { createClient } from "@/lib/supabase/server";
+import { redeemLoginCode } from "@/lib/ios/login-code";
 import { escapeLike } from "@/lib/validate";
 import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 
+// Prijava u aplikaciji za iPhone: kod dobijen posle Google prijave u Safariju
+// (app/api/ios/login) menja se za sesiju u aplikaciji
+export const IOS_PROVIDER = "ios";
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
-  providers: [Google],
+  providers: [
+    Google,
+    Credentials({
+      id: IOS_PROVIDER,
+      name: "iPhone",
+      credentials: { code: {}, verifier: {} },
+      async authorize({ code, verifier }) {
+        const identity = await redeemLoginCode(code, verifier);
+        if (!identity) return null;
+        return {
+          id: identity.sub,
+          email: identity.email,
+          name: identity.name,
+          image: identity.picture,
+        };
+      },
+    }),
+  ],
   pages: {
     signIn: "/login",
   },

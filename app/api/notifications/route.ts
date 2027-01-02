@@ -1,6 +1,8 @@
 import { staleCrons } from "@/lib/cron-heartbeat";
 import { getCurrentUser } from "@/lib/dal";
 import { formatDateTime } from "@/lib/dates";
+import { unreadEverywhere, unreadInProject } from "@/lib/inbox-unread";
+import { isIosApp } from "@/lib/ios/app";
 import { getActiveProject } from "@/lib/projects";
 import { PUSH_COOKIE, pushPublicKey } from "@/lib/push";
 import { createClient } from "@/lib/supabase/server";
@@ -19,47 +21,39 @@ export async function GET() {
   if (!me) return Response.json({ error: "unauthorized" }, { status: 401 });
 
   const supabase = createClient();
-  // Isto pravilo kao na strani Inbox: korisnik vidi samo svoje
-  const countInbox = async () => {
-    if (!project) return 0;
-    let query = supabase
-      .from("inbox_messages")
-      .select("id", { count: "exact", head: true })
-      .eq("project_id", project.id)
-      .eq("is_read", false);
-    if (me.role === "user") query = query.eq("user_id", me.id);
-    return (await query).count ?? 0;
-  };
-
   const publicKey = pushPublicKey();
   const deviceId = Number((await cookies()).get(PUSH_COOKIE)?.value);
-  const [{ data }, { count }, crons, device, inboxUnread] = await Promise.all([
-    supabase
-      .from("notifications")
-      .select("id, kind, title, body, href, read_at, created_at")
-      .eq("user_id", me.id)
-      .order("created_at", { ascending: false })
-      .limit(LIMIT),
-    supabase
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", me.id)
-      .is("read_at", null),
-    me.role === "admin" ? staleCrons() : [],
-    publicKey && isId(deviceId)
-      ? supabase
-          .from("push_subscriptions")
-          .select("id")
-          .eq("id", deviceId)
-          .eq("user_id", me.id)
-          .maybeSingle()
-      : null,
-    countInbox(),
-  ]);
+  const isApp = await isIosApp();
+  const [{ data }, { count }, crons, device, inboxUnread, badge] =
+    await Promise.all([
+      supabase
+        .from("notifications")
+        .select("id, kind, title, body, href, read_at, created_at")
+        .eq("user_id", me.id)
+        .order("created_at", { ascending: false })
+        .limit(LIMIT),
+      supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", me.id)
+        .is("read_at", null),
+      me.role === "admin" ? staleCrons() : [],
+      publicKey && isId(deviceId)
+        ? supabase
+            .from("push_subscriptions")
+            .select("id")
+            .eq("id", deviceId)
+            .eq("user_id", me.id)
+            .maybeSingle()
+        : null,
+      project ? unreadInProject(supabase, me, project.id) : 0,
+      isApp ? unreadEverywhere(supabase, me) : null,
+    ]);
 
   const payload: NotificationsPayload = {
     unread: count ?? 0,
     inboxUnread,
+    badge,
     items: (data ?? []).map((row) => ({
       id: row.id,
       kind: row.kind,

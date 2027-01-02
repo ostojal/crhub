@@ -35,7 +35,7 @@ function arrival(stamp: string): number {
 }
 
 // Započet tekst i otvoren dijalog ili meni se ne prekidaju
-function isBusy(): boolean {
+export function isBusy(): boolean {
   return (
     hasUnsavedChanges() ||
     document.querySelector(
@@ -120,7 +120,10 @@ export function RefreshButton({
   };
 
   return (
-    <div className={cn("flex shrink-0 items-center gap-2", className)}>
+    <div
+      data-auto-refresh={auto || undefined}
+      className={cn("flex shrink-0 items-center gap-2", className)}
+    >
       <span className="text-xs text-muted-foreground tabular-nums">
         Osveženo u {time}
       </span>
