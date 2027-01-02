@@ -132,6 +132,7 @@ struct LabelChoice: Equatable {
     var isReady: Bool { value != .new || !newLabel.trimmed.isEmpty }
 
     /// Vrednost za server; novu oznaku prvo napravi. `nil` je „bez oznake”.
+    @MainActor
     func resolve(_ kind: LabelsView.Kind) async -> (ok: Bool, value: String?) {
         struct Created: Decodable { let value: String }
         switch value {
