@@ -50,11 +50,11 @@ final class A: Base {
     func test() {
         shot("inbox")
         func raw(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot(), quality: .medium); a.name = n; a.lifetime = .keepAlways; add(a) }
-        for i in 1...3 { XCUIDevice.shared.press(.home); sleep(6); note("u pozadini \(i): \(app.state.rawValue)"); app.activate(); sleep(4); note("nazad \(i): \(app.state.rawValue)") }
         XCUIDevice.shared.press(.home); sleep(3)
+        let spot = board.coordinate(withNormalizedOffset: .init(dx: 0.55, dy: 0.1))
         try? "1".write(toFile: "/tmp/push1", atomically: true, encoding: .utf8)
-        sleep(4); raw("A80-push")
-        board.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.115)).tap(); sleep(12); raw("A81-otvoreno"); note("posle dodira: \(app.state.rawValue)")
+        for _ in 0..<12 { sleep(1); spot.tap(); if app.wait(for: .runningForeground, timeout: 1), app.navigationBars["Ana Nikolić"].exists { break } }
+        sleep(3); raw("A81-otvoreno"); sleep(6); raw("A82-otvoreno"); note("posle dodira: \(app.state.rawValue)")
     }
 }
 
