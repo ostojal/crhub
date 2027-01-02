@@ -73,8 +73,10 @@ struct CampaignSequence: View {
             // Dok se prozor sa spiskom kampanja zatvara, drugi ne može da se otvori
             async let pause: Void? = try? Task.sleep(for: .milliseconds(700))
             // Niz iz keša je možda star, a čuvanje bi pregazilo novije izmene.
-            // Ponavlja se jer novije učitavanje istog ekrana poništi ovo.
-            while screen.loadedAt == nil, screen.error == nil { await screen.load() }
+            // Ekran se već učitava, pa se to sačeka umesto da se traži još jednom.
+            while screen.loadedAt == nil, screen.error == nil {
+                if screen.isLoading { try? await Task.sleep(for: .milliseconds(50)) } else { await screen.load() }
+            }
             guard screen.error == nil, let template = await CampaignTemplate.load(id) else { return }
             _ = await pause
             opening = Opening(step: nil, template: template)
