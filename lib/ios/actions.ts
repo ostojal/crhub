@@ -1,5 +1,6 @@
 import "server-only";
 
+import { editNote } from "@/components/contacts-table/edit-note";
 import * as accounts from "@/lib/actions/accounts";
 import * as assignments from "@/lib/actions/assignments";
 import * as campaigns from "@/lib/actions/campaigns";
@@ -45,6 +46,7 @@ const ACTIONS = {
   ...tasks,
   ...users,
   ...tools,
+  editNote,
 };
 
 type Action = (...args: unknown[]) => Promise<unknown>;

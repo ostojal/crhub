@@ -4,7 +4,8 @@ import UserNotifications
 /// Obaveštenja: dozvola, prijava telefona na serveru, otvaranje poruke i
 /// dugmad „Odgovori” i „Pročitano”.
 @MainActor
-final class Push: NSObject, ObservableObject {
+@Observable
+final class Push: NSObject {
     static let shared = Push()
 
     enum Status: Equatable {
@@ -12,16 +13,16 @@ final class Push: NSObject, ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var status: Status = .unknown
+    private(set) var status: Status = .unknown
 
     private static let category = "INBOX"
     private static let replyAction = "REPLY"
     private static let readAction = "READ"
 
-    private let center = UNUserNotificationCenter.current()
-    private var token: String?
-    private var isRegistered = false
-    private var isRegistering = false
+    @ObservationIgnored private let center = UNUserNotificationCenter.current()
+    @ObservationIgnored private var token: String?
+    @ObservationIgnored private var isRegistered = false
+    @ObservationIgnored private var isRegistering = false
 
     func start() {
         center.delegate = self
@@ -50,7 +51,7 @@ final class Push: NSObject, ObservableObject {
         ])
     }
 
-    /// Zove se kad je korisnik prijavljen i strana učitana. Dozvola se traži
+    /// Zove se kad je korisnik prijavljen. Dozvola se traži
     /// samo prvi put; posle se samo proverava.
     func activate() {
         guard !isRegistered else { return }
@@ -95,16 +96,15 @@ final class Push: NSObject, ObservableObject {
     }
 
     private func register() {
-        guard let token, !isRegistering, let page = TabsController.current?.readyPage else { return }
+        guard let token, !isRegistering, AppModel.shared.phase == .ready else { return }
         isRegistering = true
         Task {
             defer { isRegistering = false }
-            let result = await page.action("registerDevice", [token])
-            switch result {
-            case .success:
+            do {
+                _ = try await API.call("registerIphone", [token])
                 isRegistered = true
                 status = .active
-            case .failure(let error):
+            } catch {
                 status = .failed(error.localizedDescription)
             }
         }
@@ -124,13 +124,17 @@ final class Push: NSObject, ObservableObject {
         }
     }
 
+    private struct Badge: Decodable { let badge: Int? }
+
     private func perform(_ body: [String: String], inboxId: Int) async {
         let task = UIApplication.shared.beginBackgroundTask()
         defer { UIApplication.shared.endBackgroundTask(task) }
         do {
-            let result = try await API.post("/api/ios/inbox/\(inboxId)", body)
-            if let badge = result.badge { try? await center.setBadgeCount(badge) }
-            TabsController.current?.refreshInbox()
+            let data = try await API.post("/api/ios/inbox/\(inboxId)", body)
+            if let badge = try? API.decoder.decode(Badge.self, from: data).badge {
+                try? await center.setBadgeCount(badge)
+            }
+            AppModel.shared.finished(nil)
         } catch {
             guard let text = body["text"] else { return }
             // Napisan odgovor ne sme tiho da propadne
@@ -153,7 +157,8 @@ extension Push: @preconcurrency UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        TabsController.current?.refreshInbox()
+        AppModel.shared.finished(nil)
+        Task { await AppModel.shared.refreshNotifications() }
         completionHandler([.banner, .list, .sound, .badge])
     }
 
@@ -178,7 +183,7 @@ extension Push: @preconcurrency UNUserNotificationCenterDelegate {
                 completionHandler()
             }
         case (UNNotificationDefaultActionIdentifier, _):
-            SceneDelegate.open(info["url"] as? String ?? "/inbox")
+            AppModel.shared.open(info["url"] as? String ?? "/inbox")
             completionHandler()
         default:
             completionHandler()

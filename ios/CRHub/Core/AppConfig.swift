@@ -16,14 +16,10 @@ enum AppConfig {
         return url
     }()
 
-    /// Po ovome sajt zna da zaglavlje i donju traku crta aplikacija (lib/ios/app.ts).
-    static let userAgentMark = "CRHubiOS/1.0"
+    /// Po ovome server zna da zahtev stiže iz aplikacije (lib/ios/app.ts).
+    static let userAgent = "CRHubiOS/2.0"
 
     static func url(_ path: String) -> URL {
         URL(string: path, relativeTo: baseURL)?.absoluteURL ?? baseURL
-    }
-
-    static func isOwn(_ url: URL) -> Bool {
-        url.host() == baseURL.host() && url.port == baseURL.port && url.scheme == baseURL.scheme
     }
 }

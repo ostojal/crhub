@@ -20,4 +20,4 @@ jobs:
           set -o pipefail
           xcodebuild build -project ios/CRHub.xcodeproj -scheme CRHub -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | grep -E '(error|warning):|BUILD|\*\*' | sort -u | head -60
+            | grep -E '(error|warning):|BUILD|\*\*' | sort -u | head -150

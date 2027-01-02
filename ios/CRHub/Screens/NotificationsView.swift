@@ -2,23 +2,17 @@ import SwiftUI
 
 /// Obaveštenja iz zvonca i stanje obaveštenja na ovom telefonu.
 struct NotificationsView: View {
-    let page: WebViewController
-    let open: (NotificationsState.Item) -> Void
+    private let app = AppModel.shared
+    private let push = Push.shared
 
-    @ObservedObject private var shell = Shell.shared
-    @ObservedObject private var push = Push.shared
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-
-    @State private var isTesting = false
-    @State private var testResult: String?
 
     var body: some View {
         NavigationStack {
             List {
-                if let alerts = shell.notifications?.alerts, !alerts.isEmpty {
+                if let alerts = app.notifications?.alerts, !alerts.isEmpty {
                     Section {
-                        ForEach(alerts, id: \.body) { alert in
+                        ForEach(alerts, id: \.self) { alert in
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(alert.title).font(.subheadline.weight(.semibold))
@@ -32,15 +26,14 @@ struct NotificationsView: View {
                 }
 
                 Section {
-                    if let items = shell.notifications?.items {
+                    if let items = app.notifications?.items {
                         if items.isEmpty {
                             Text("Nema obaveštenja. Ovde stižu novi odgovori, neisporučeni mejlovi i prekinuti nalozi.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(items) { item in
-                            Button { select(item) } label: { row(item) }
-                                .buttonStyle(.plain)
+                            Button { select(item) } label: { row(item) }.buttonStyle(.plain)
                         }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
@@ -52,31 +45,27 @@ struct NotificationsView: View {
             .navigationTitle("Obaveštenja")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Zatvori", systemImage: "xmark") { dismiss() }
-                }
-                if (shell.notifications?.unread ?? 0) > 0 {
+                CloseButton()
+                if (app.notifications?.unread ?? 0) > 0 {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Označi sve kao pročitano", systemImage: "checkmark") { markRead(nil) }
                     }
                 }
             }
+            .refreshable { await app.refreshNotifications() }
         }
-        .task { _ = try? await page.call("reloadNotifications") }
+        .task { await app.refreshNotifications() }
     }
 
     private func row(_ item: NotificationsState.Item) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol(item.kind))
-                .foregroundStyle(item.kind == "reply" ? Color.accentColor : .orange)
-                .frame(width: 24)
+            SymbolTile(symbol: symbol(item.kind), tint: item.kind == "reply" ? .primary : .orange, size: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.subheadline.weight(item.read ? .regular : .semibold))
+                Text(item.title).font(.subheadline.weight(item.read ? .regular : .semibold))
                 if let body = item.body {
                     Text(body).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
-                Text(time(item.createdAt)).font(.caption).foregroundStyle(.tertiary)
+                Text(Format.relative(item.createdAt)).font(.caption).foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
             if !item.read {
@@ -89,12 +78,11 @@ struct NotificationsView: View {
 
     @ViewBuilder
     private var phone: some View {
-        Section {
+        Section("Na ovom telefonu") {
             switch push.status {
             case .active:
                 Label("Uključena na ovom telefonu", systemImage: "checkmark.circle.fill")
-                Button(isTesting ? "Šaljem…" : "Pošalji probno obaveštenje", systemImage: "paperplane") { test() }
-                    .disabled(isTesting)
+                AsyncButton("Pošalji probno obaveštenje", systemImage: "paperplane") { await app.run("testPush") }
             case .denied:
                 Label("Isključena u podešavanjima telefona", systemImage: "bell.slash")
                 Button("Otvori podešavanja", systemImage: "gear") {
@@ -106,31 +94,25 @@ struct NotificationsView: View {
             case .unknown:
                 Label("Uključivanje…", systemImage: "hourglass")
             }
-        } header: {
-            Text("Na ovom telefonu")
-        } footer: {
-            if let testResult { Text(testResult) }
         }
     }
 
     private func select(_ item: NotificationsState.Item) {
         if !item.read { markRead(item.id) }
-        open(item)
+        app.open(item.href ?? "/inbox")
     }
 
     private func markRead(_ id: Int?) {
-        let argument: Any = id ?? NSNull()
-        Task { _ = try? await page.call("markRead", [argument]) }
-    }
-
-    private func test() {
-        isTesting = true
+        guard var state = app.notifications else { return }
+        // Vidi se odmah, a server se javi posle
+        for index in state.items.indices where id == nil || state.items[index].id == id {
+            state.items[index].read = true
+        }
+        state.unread = id == nil ? 0 : max(0, state.unread - 1)
+        withAnimation { app.notifications = state }
         Task {
-            switch await page.action("testPush") {
-            case .success(let message): testResult = message
-            case .failure(let error): testResult = error.localizedDescription
-            }
-            isTesting = false
+            _ = try? await API.call("markNotificationsRead", id.map { [[$0]] } ?? [])
+            await app.refreshNotifications()
         }
     }
 
@@ -142,11 +124,5 @@ struct NotificationsView: View {
         case "task": "calendar.badge.checkmark"
         default: "bell.fill"
         }
-    }
-
-    private func time(_ iso: String) -> String {
-        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        guard let date = (try? style.parse(iso)) ?? (try? Date(iso, strategy: .iso8601)) else { return "" }
-        return date.formatted(.relative(presentation: .named))
     }
 }

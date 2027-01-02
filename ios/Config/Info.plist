@@ -32,27 +32,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<!-- Izbor slike za mejl nudi i kameru; bez ovih objašnjenja iOS gasi aplikaciju -->
-	<key>NSCameraUsageDescription</key>
-	<string>Za slikanje priloga koji šalješ u mejlu.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Za snimanje priloga koji šalješ u mejlu.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<false/>
-		<key>UISceneConfigurations</key>
-		<dict>
-			<key>UIWindowSceneSessionRoleApplication</key>
-			<array>
-				<dict>
-					<key>UISceneConfigurationName</key>
-					<string>Default</string>
-					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
-				</dict>
-			</array>
-		</dict>
 	</dict>
 	<key>UILaunchScreen</key>
 	<dict>

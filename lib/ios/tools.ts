@@ -7,7 +7,7 @@ import {
   importCampaignLeads,
   type SequenceStepInput,
 } from "@/lib/actions/campaigns";
-import { LEAD_FIELDS, parseCsv } from "@/lib/campaigns/csv";
+import { LEAD_FIELDS } from "@/lib/campaigns/csv";
 import { renderCampaignText, spintaxSeed } from "@/lib/campaigns/render";
 import {
   emailDomain,
@@ -38,9 +38,11 @@ import { replySubject } from "@/lib/email/reply";
 import { fullSalutation, vocativeOf } from "@/lib/email/salutation";
 import { sanitizeEmailHtml } from "@/lib/email/sanitize";
 import { FULL_NAME_FIELDS } from "@/lib/person-name";
-import { getActiveProject } from "@/lib/projects";
+import { getActiveProject, getProjects } from "@/lib/projects";
+import { setActiveProject } from "@/lib/actions/projects";
+import { createClient } from "@/lib/supabase/server";
 import { findCampaign, loadCampaignSequence } from "@/lib/screens/campaigns";
-import { normalizeEmail } from "@/lib/validate";
+import { isId, normalizeEmail } from "@/lib/validate";
 
 // Ono što na sajtu računa pretraživač (popunjavanje šablona, prepoznavanje
 // kolona, pregled mejla), a aplikaciji treba gotovo. Ista pravila, na serveru.
@@ -154,15 +156,13 @@ export async function iosPreviewStep(
 // Prvi redovi CSV-a → kom polju pripada koja kolona
 export async function iosGuessColumns(
   kind: "contacts" | "leads",
-  text: string,
+  rows: string[][],
   hasHeader: boolean,
 ) {
   if (!(await checkRole("admin", "editor"))) return NO_PERMISSION;
-  const rows = parseCsv(String(text ?? ""));
   const isLeads = kind === "leads";
   return {
     ok: true,
-    rows,
     targets: isLeads
       ? guessLeadTargets(rows, hasHeader)
       : guessContactTargets(rows, hasHeader),
@@ -234,4 +234,29 @@ export async function iosContactEmails() {
       };
     }),
   };
+}
+
+// Poruka iz obaveštenja može da bude sa drugog projekta, pa se prvo prelazi
+// na njega (isto što i /api/inbox/[id]/open na sajtu)
+export async function iosOpenMessage(id: number) {
+  const me = await checkRole("admin", "editor", "user");
+  if (!me) return NO_PERMISSION;
+  if (!isId(id)) return { ok: false, error: "Nepoznata poruka." };
+
+  const [{ data: message }, projects, active] = await Promise.all([
+    createClient()
+      .from("inbox_messages")
+      .select("project_id, user_id")
+      .eq("id", id)
+      .maybeSingle(),
+    getProjects(),
+    getActiveProject(),
+  ]);
+  const project = projects.find((row) => row.id === message?.project_id);
+  if (!project || (me.role === "user" && message?.user_id !== me.id)) {
+    return { ok: false, error: "Poruka ne postoji ili nemaš pristup." };
+  }
+  return project.id === active?.id
+    ? { ok: true }
+    : setActiveProject(project.slug);
 }
