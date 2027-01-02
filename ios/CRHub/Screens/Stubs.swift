@@ -1,9 +1,5 @@
 import SwiftUI
 
-struct CompaniesView: View { var body: some View { Text("") } }
-struct CompanyView: View { let name: String; var body: some View { Text(name) } }
-struct CampaignsView: View { var body: some View { Text("") } }
-struct CampaignView: View { let id: Int; var body: some View { Text("") } }
 struct AnalyticsView: View { var body: some View { Text("") } }
 struct UserStatsView: View { let userId: Int; let name: String; var body: some View { Text("") } }
 struct HomeView: View { var body: some View { Text("") } }

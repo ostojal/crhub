@@ -26,7 +26,12 @@ import {
   type LeadColumn,
 } from "@/lib/csv-import";
 import { checkRole } from "@/lib/dal";
-import { isEmptyHtml, looksLikeHtml, textToHtml } from "@/lib/email/html";
+import {
+  htmlToText,
+  isEmptyHtml,
+  looksLikeHtml,
+  textToHtml,
+} from "@/lib/email/html";
 import {
   applyPlaceholders,
   emptyPlaceholders,
@@ -140,15 +145,18 @@ export async function iosPreviewStep(
       html,
     });
   const body = isEmptyHtml(variant.body) ? "" : render(variant.body, true);
+  const full = account?.signature
+    ? `${body}<br><br>${account.signature}`
+    : body;
   return {
     ok: true,
     subject:
       stepIndex > 0 && step.sameThread
         ? replySubject(render(steps[0]?.variants[0]?.subject ?? "", false))
         : render(variant.subject, false),
-    html: sanitizeEmailHtml(
-      account?.signature ? `${body}<br><br>${account.signature}` : body,
-    ),
+    html: sanitizeEmailHtml(full),
+    // Kampanja može da šalje i čist tekst
+    text: htmlToText(full),
     sampleEmail: sample?.email ?? null,
   };
 }

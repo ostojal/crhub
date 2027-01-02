@@ -484,13 +484,6 @@ struct CampaignsData: Decodable {
     let campaigns: [Item]
 }
 
-struct CampaignHeader: Decodable {
-    let id: Int
-    let name: String
-    let status: String
-    let window: String?
-}
-
 struct CampaignOverviewData: Decodable {
     struct Forecast: Decodable {
         struct Item: Decodable, Hashable {
@@ -547,6 +540,11 @@ struct CampaignOverviewData: Decodable {
         let accounts: [Mailbox]
     }
 
+    let id: Int
+    let name: String
+    let status: String
+    /// Kad kampanja čeka otvaranje vremena za slanje
+    let window: String?
     let overview: Overview
 }
 
