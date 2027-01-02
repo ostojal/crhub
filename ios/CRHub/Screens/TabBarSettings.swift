@@ -10,10 +10,9 @@ struct TabBarSettings: View {
         List {
             Section {
                 ForEach(bar) { page in
-                    row(page, symbol: "minus.circle.fill", color: .red, label: "Skloni \(page.title)") {
+                    row(page, symbol: "minus.circle.fill", color: .red, label: "Skloni \(page.title)", isDisabled: bar.count == 1) {
                         app.bar.removeAll { $0 == page }
                     }
-                    .disabled(bar.count == 1)
                 }
                 .onMove { app.bar.move(fromOffsets: $0, toOffset: $1) }
             } header: {
@@ -25,10 +24,9 @@ struct TabBarSettings: View {
                 // Drugačiji ključ nego gore: inače red koji pređe na traku ostane
                 // bez ručice za prevlačenje
                 ForEach(Page.all(for: app.role).filter { !bar.contains($0) }, id: \.title) { page in
-                    row(page, symbol: "plus.circle.fill", color: .green, label: "Dodaj \(page.title)") {
+                    row(page, symbol: "plus.circle.fill", color: .green, label: "Dodaj \(page.title)", isDisabled: isFull) {
                         app.bar.append(page)
                     }
-                    .disabled(isFull)
                 }
             } header: {
                 Text("Ostale strane")
@@ -53,7 +51,7 @@ struct TabBarSettings: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func row(_ page: Page, symbol: String, color: Color, label: String, action: @escaping () -> Void) -> some View {
+    private func row(_ page: Page, symbol: String, color: Color, label: String, isDisabled: Bool, action: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Button { withAnimation(.snappy, action) } label: {
                 Image(systemName: symbol)
@@ -64,6 +62,9 @@ struct TabBarSettings: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.borderless)
+            .disabled(isDisabled)
+            // Ikona sa zadatim bojama sama ne posivi kad je dugme isključeno
+            .opacity(isDisabled ? 0.3 : 1)
             .accessibilityLabel(label)
             PageRow(page: page)
         }
