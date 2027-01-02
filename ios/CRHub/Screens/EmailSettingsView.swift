@@ -169,7 +169,7 @@ private struct CopyForm: View {
         FormSheet(title: "Dodaj adresu", confirm: "Dodaj", isDisabled: !email.contains("@")) {
             await AppModel.shared.run("addCcBccOption", email.trimmed, label.trimmed)
         } content: {
-            TextField("ime@firma.rs", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+            TextField(String("ime@firma.rs"), text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Naziv (opciono), npr. Direktor", text: $label)
         }
         .presentationDetents([.medium])

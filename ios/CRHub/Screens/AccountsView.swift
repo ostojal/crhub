@@ -80,7 +80,7 @@ struct AccountsView: View {
                         Badge(text: account.provider == "gmail" ? "Gmail" : "SMTP", look: .secondary)
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Menu {
                     Button("Proveri vezu", systemImage: "powerplug") { Task { await app.run("testEmailAccount", account.id) } }
                     if app.isAdmin {
@@ -155,7 +155,7 @@ private struct BlockForm: View {
             await AppModel.shared.run("addBlocklistEntries", text)
         } content: {
             Section {
-                TextField("ime@firma.rs, drugi@firma.rs, konkurent.rs", text: $text, axis: .vertical)
+                TextField(String("ime@firma.rs, drugi@firma.rs, konkurent.rs"), text: $text, axis: .vertical)
                     .lineLimit(4...12).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
             } footer: {
                 Text("Adrese i domeni, odvojeni zarezom, razmakom ili novim redom.")
@@ -231,7 +231,7 @@ private struct SMTPForm: View {
 
     var body: some View {
         FormSheet(
-            title: account == nil ? "Novi SMTP/IMAP nalog" : "SMTP/IMAP", confirm: "Proveri i sačuvaj",
+            title: account == nil ? "Novi SMTP nalog" : "SMTP/IMAP",
             isDisabled: email.trimmed.isEmpty || smtpHost.trimmed.isEmpty || (account == nil && smtpPassword.isEmpty) || to < from,
             action: save
         ) {

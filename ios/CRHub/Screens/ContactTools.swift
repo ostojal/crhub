@@ -77,7 +77,7 @@ struct ImportView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     Button(fileName ?? "Izaberi CSV fajl", systemImage: "doc.badge.arrow.up") { isPicking = true }
                     if !rows.isEmpty { Toggle("Prvi red su nazivi kolona", isOn: $hasHeader) }
@@ -310,7 +310,7 @@ struct DomainCheckView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     if let progress {
                         ProgressRow(title: progressTitle, progress: progress)
@@ -478,9 +478,9 @@ struct DeleteByEmailView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
-                    TextField("adresa@firma.rs", text: $text, axis: .vertical)
+                    TextField(String("adresa@firma.rs"), text: $text, axis: .vertical)
                         .lineLimit(5...12)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)

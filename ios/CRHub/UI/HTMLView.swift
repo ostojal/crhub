@@ -1,6 +1,22 @@
 import SwiftUI
 import WebKit
 
+/// Prvo pokretanje WebKit-a traje, pa se obavi unapred, dok se još gleda spisak
+@MainActor
+enum WebKitWarmup {
+    /// Jedno skladište za sve, da bi i proces bio zajednički
+    static let store = WKWebsiteDataStore.nonPersistent()
+    private static var view: WKWebView?
+
+    static func start() {
+        guard view == nil else { return }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        view = WKWebView(frame: .zero, configuration: configuration)
+        view?.loadHTMLString("<!doctype html>", baseURL: nil)
+    }
+}
+
 /// Sadržaj jednog mejla. Mejl je HTML, pa ga kao i Apple Mail crta WebKit, ali
 /// iz teksta koji je aplikacija već dobila: bez skripti i bez otvaranja strana.
 struct HTMLView: View {
@@ -26,7 +42,7 @@ private struct HTMLContent: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = WebKitWarmup.store
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator

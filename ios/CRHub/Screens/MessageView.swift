@@ -56,6 +56,8 @@ struct MessageView: View {
                     Button("Odgovori", systemImage: "arrowshape.turn.up.left.fill") { isReplying = true }
                         .labelStyle(.titleAndIcon)
                         .buttonStyle(.glassProminent)
+                        .tint(Color.primaryFill)
+                        .foregroundStyle(.white)
                 }
             }
         }
@@ -220,7 +222,8 @@ private struct ThreadCard: View {
                         .font(.footnote)
                 }
             } else {
-                Text(text).font(.footnote).foregroundStyle(Color.mutedText).lineLimit(1)
+                Text(text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+                    .font(.footnote).foregroundStyle(Color.mutedText).lineLimit(1)
             }
         }
         .padding(14)

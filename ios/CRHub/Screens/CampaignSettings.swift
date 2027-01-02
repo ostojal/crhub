@@ -65,7 +65,7 @@ private struct CampaignSettingsForm: View {
     }
 
     var body: some View {
-        Form {
+        PageForm {
             Section("Naziv kampanje") { TextField("Naziv", text: $draft.name) }
 
             Section {
@@ -143,7 +143,6 @@ private struct CampaignSettingsForm: View {
                 toggle("Prati klikove na linkove", "Linkovi idu preko aplikacije. Takođe može da utiče na isporučivost.", \.trackClicks, isOff: draft.textOnly)
             }
         }
-        .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             if draft != saved {

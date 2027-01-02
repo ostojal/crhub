@@ -696,7 +696,7 @@ private struct AddToBoard: View {
 
     var body: some View {
         NavigationStack {
-            Form { CompanySearch { picked = $0 } }
+            PageForm { CompanySearch { picked = $0 } }
                 .navigationTitle("Dodaj firmu na tablu")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { CloseButton() }

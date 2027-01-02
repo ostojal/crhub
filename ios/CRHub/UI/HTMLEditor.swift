@@ -252,7 +252,7 @@ private struct EditorContent: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
+        configuration.websiteDataStore = WebKitWarmup.store
         configuration.userContentController.add(Weak(context.coordinator), name: "app")
         let view = EditorWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator

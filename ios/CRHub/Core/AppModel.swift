@@ -370,7 +370,11 @@ final class AppModel {
 
     func applyTheme() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            scene.windows.forEach { $0.overrideUserInterfaceStyle = theme.style }
+            scene.windows.forEach {
+                $0.overrideUserInterfaceStyle = theme.style
+                // Meniji i donja traka ne nasleđuju boju iz SwiftUI-ja
+                $0.tintColor = UIColor(Color.accentColor)
+            }
         }
     }
 }

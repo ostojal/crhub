@@ -84,7 +84,7 @@ private struct AddUserForm: View {
             await AppModel.shared.run("addUser", email.trimmed, role.rawValue)
         } content: {
             Section {
-                TextField("ime@gmail.com", text: $email)
+                TextField(String("ime@gmail.com"), text: $email)
                     .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Picker("Uloga", selection: $role) { ForEach(Role.allCases, id: \.self) { Text($0.label).tag($0) } }
             } footer: {
@@ -228,6 +228,7 @@ struct LabelsView: View {
     @State private var screen: Screen<LabelsData>
     /// Redosled posle prevlačenja, dok ga server ne potvrdi
     @State private var order: [LabelsData.Item]?
+    @State private var editMode = EditMode.inactive
     @State private var editing: Editing?
     @State private var deleting: LabelsData.Item?
 
@@ -263,6 +264,7 @@ struct LabelsView: View {
             .onMove { if isEditable { move($0, $1, items) } }
         }
         .pageList()
+        .environment(\.editMode, $editMode)
         .overlay {
             if screen.value == nil {
                 LoadState(error: screen.error) { await screen.load() }
@@ -274,7 +276,11 @@ struct LabelsView: View {
         .live(screen)
         .toolbar {
             if isEditable {
-                ToolbarItem(placement: .topBarTrailing) { EditButton() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(editMode.isEditing ? "Gotovo" : "Promeni redosled", systemImage: editMode.isEditing ? "checkmark" : "arrow.up.arrow.down") {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(kind.new, systemImage: "plus") { editing = Editing(item: nil) }
                 }

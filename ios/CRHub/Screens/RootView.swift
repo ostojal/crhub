@@ -23,6 +23,7 @@ struct RootView: View {
         .task {
             app.applyTheme()
             await app.start()
+            WebKitWarmup.start()
         }
         .onChange(of: phase) {
             guard phase == .active, app.phase != .signedOut else { return }

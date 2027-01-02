@@ -191,7 +191,7 @@ private struct SequenceEditor: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            PageForm {
                 Section {
                     ForEach(Array(draft.steps.enumerated()), id: \.element.id) { index, step in
                         NavigationLink(value: step.id) {

@@ -213,6 +213,11 @@ private struct OutreachSection: View {
     /// Ispod ovoliko kontakata procenat ne znači ništa (1 od 2 = 50%)
     private static let minimum = 10
 
+    private struct Entry: Identifiable {
+        let id: String
+        let row: OutreachRow
+    }
+
     let title: String
     let text: String?
     let empty: String
@@ -227,7 +232,9 @@ private struct OutreachSection: View {
         }
         .padding(.top, 6)
         if rows.isEmpty { Text(empty).font(.subheadline).foregroundStyle(Color.mutedText) }
-        ForEach(rows) { row in
+        // Šablon i kampanja mogu da imaju isti ključ
+        ForEach(rows.map { Entry(id: "\(title)/\($0.key)", row: $0) }) { entry in
+            let row = entry.row
             let campaign = row.href.flatMap { $0.split(separator: "/").last }.flatMap { Int($0) }
             Button {
                 if let campaign { app.push(.campaign(campaign)) }

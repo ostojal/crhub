@@ -211,7 +211,7 @@ struct ComposeView: View {
     private func header(_ data: ComposeData) -> some View {
         VStack(spacing: 0) {
             row("Prima") {
-                TextField("ime@firma.rs", text: touched($to))
+                TextField(String("ime@firma.rs"), text: touched($to))
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -324,7 +324,7 @@ struct ComposeView: View {
 
     private var copies: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 ForEach([("CC", $cc), ("BCC", $bcc)], id: \.0) { title, selection in
                     Section(title) {
                         ForEach(data?.ccOptions ?? []) { option in
@@ -342,7 +342,7 @@ struct ComposeView: View {
 
     private var files: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     ForEach(data?.attachments ?? []) { file in
                         CheckRow(title: file.name, detail: Format.bytes(file.sizeBytes), isOn: member(file.id, touched($attachments)))
@@ -487,7 +487,7 @@ private struct ScheduleSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     Picker("Slanje", selection: $isLater.animation(.snappy)) {
                         Text(isEdit ? "Što pre" : "Odmah").tag(false)

@@ -424,6 +424,9 @@ extension View {
     func plainRow() -> some View {
         listRowBackground(Color.page)
             .listRowSeparatorTint(.line)
+            // Linija samo između redova, poravnata sa sadržajem
+            .listRowSeparator(.hidden, edges: .top)
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             .listRowInsets(EdgeInsets(top: 11, leading: 16, bottom: 11, trailing: 16))
     }
 
@@ -467,6 +470,17 @@ struct SheetBar: ToolbarContent {
     }
 }
 
+/// Obrazac u bojama sajta umesto sistemske sive
+struct PageForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form { Group { content }.listRowBackground(Color.muted.opacity(0.7)) }
+            .scrollContentBackground(.hidden)
+            .background(Color.page)
+    }
+}
+
 /// Prozor sa naslovom i poljima
 struct FormSheet<Content: View>: View {
     let title: String
@@ -480,7 +494,7 @@ struct FormSheet<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            Form { content }
+            PageForm { content }
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

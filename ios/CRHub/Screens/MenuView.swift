@@ -155,7 +155,7 @@ struct AccountView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 if let me = app.me {
                     Section {
                         LabeledContent("Ime", value: me.name)

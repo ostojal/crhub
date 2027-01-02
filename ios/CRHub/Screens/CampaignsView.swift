@@ -139,7 +139,7 @@ struct CampaignView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             Picker("Deo kampanje", selection: $mode) {
                 ForEach(Mode.allCases) { Text($0.label).tag($0) }
             }
@@ -230,7 +230,7 @@ private struct CampaignOverview: View {
 
         CardScroll {
             if let window = data.window {
-                Note(text: "Sledeće slanje: \(window)", tint: .primary, symbol: "clock")
+                Note(text: window, tint: .primary, symbol: "clock")
             }
             TileGrid {
                 StatTile(label: "Leadovi", value: Format.number(overview.totalLeads), detail: "\(overview.contactedLeads) kontaktirano")
